@@ -37,3 +37,4 @@ export class Candidate {
 }
 
 export const CandidateSchema = SchemaFactory.createForClass(Candidate);
+//rana
