@@ -4,6 +4,7 @@ import { CreateJobTemplateDto } from './dto/create-job-template.dto';
 import { CreateJobRequisitionDto } from './dto/create-job-requisition.dto';
 import { ApplyToJobDto } from './dto/apply-to-job.dto';
 import { UpdateApplicationStatusDto } from './dto/update-application-status.dto';
+import { UpdateApplicationStageDto } from './dto/update-application-stage.dto';
 import { ScheduleInterviewDto } from './dto/schedule-interview.dto';
 import { RecordAssessmentDto } from './dto/record-assessment.dto';
 import { CreateOfferDto } from './dto/create-offer.dto';
@@ -12,6 +13,8 @@ import { UpdateJobTemplateDto } from './dto/update-job-template.dto';
 import { JobTemplateFiltersDto } from './dto/job-template-filters.dto';
 import { JobRequisitionFiltersDto } from './dto/job-requisition-filters.dto';
 import { UpdateJobRequisitionDto } from './dto/update-job-requisition.dto';
+import { PublishJobRequisitionDto } from './dto/publish-job-requisition.dto';
+import { CareersPageJobPreviewDto } from './dto/careers-page-job-preview.dto';
 
 @Controller('recruitment')
 export class RecruitmentController {
@@ -54,6 +57,13 @@ export class RecruitmentController {
     return this.recruitmentService.getJobRequisitionById(id);
   }
 
+  @Get('job-requisitions/:id/preview')
+  previewRequisition(
+    @Param('id') id: string,
+  ): Promise<CareersPageJobPreviewDto> {
+    return this.recruitmentService.previewJobRequisition(id);
+  }
+
   @Patch('job-requisitions/:id')
   updateRequisition(
     @Param('id') id: string,
@@ -63,8 +73,11 @@ export class RecruitmentController {
   }
 
   @Patch('job-requisitions/:id/publish')
-  publishRequisition(@Param('id') id: string) {
-    return this.recruitmentService.publishJobRequisition(id);
+  publishRequisition(
+    @Param('id') id: string,
+    @Body() dto: PublishJobRequisitionDto,
+  ) {
+    return this.recruitmentService.publishJobRequisition(id, dto);
   }
 
   // Applications
@@ -79,6 +92,19 @@ export class RecruitmentController {
     @Body() dto: UpdateApplicationStatusDto,
   ) {
     return this.recruitmentService.updateApplicationStatus(id, dto);
+  }
+
+  @Patch('applications/:id/stage')
+  updateApplicationStage(
+    @Param('id') id: string,
+    @Body() dto: UpdateApplicationStageDto,
+  ) {
+    return this.recruitmentService.updateApplicationStage(id, dto);
+  }
+
+  @Get('applications/:id/stage-history')
+  getStageHistory(@Param('id') id: string) {
+    return this.recruitmentService.getApplicationStageHistory(id);
   }
 
   @Get('applications/:id')

@@ -9,6 +9,7 @@ import { CreateJobTemplateDto } from './dto/create-job-template.dto';
 import { CreateJobRequisitionDto } from './dto/create-job-requisition.dto';
 import { ApplyToJobDto } from './dto/apply-to-job.dto';
 import { UpdateApplicationStatusDto } from './dto/update-application-status.dto';
+import { UpdateApplicationStageDto } from './dto/update-application-stage.dto';
 import { ScheduleInterviewDto } from './dto/schedule-interview.dto';
 import { RecordAssessmentDto } from './dto/record-assessment.dto';
 import { CreateOfferDto } from './dto/create-offer.dto';
@@ -17,6 +18,8 @@ import { UpdateJobTemplateDto } from './dto/update-job-template.dto';
 import { UpdateJobRequisitionDto } from './dto/update-job-requisition.dto';
 import { JobTemplateFiltersDto } from './dto/job-template-filters.dto';
 import { JobRequisitionFiltersDto } from './dto/job-requisition-filters.dto';
+import { CareersPageJobPreviewDto } from './dto/careers-page-job-preview.dto';
+import { PublishJobRequisitionDto } from './dto/publish-job-requisition.dto';
 import { JobTemplate, JobTemplateDocument } from './models/job-template.schema';
 import {
   JobRequisition,
@@ -174,6 +177,33 @@ export class RecruitmentService {
     return requisition;
   }
 
+  async previewJobRequisition(id: string): Promise<CareersPageJobPreviewDto> {
+    const requisition = await this.jobRequisitionModel.findById(id).lean();
+    if (!requisition) {
+      throw new NotFoundException('Job requisition not found');
+    }
+
+    const template = requisition.templateId
+      ? await this.jobTemplateModel.findById(requisition.templateId).lean()
+      : null;
+
+    // TODO[SCHEMA]: Requirement REC-023 references employer-brand content fields that are not present in JobRequisition schema. Using existing fields only.
+
+    return {
+      requisitionId: requisition.requisitionId,
+      title: template?.title,
+      department: template?.department,
+      location: requisition.location,
+      openings: requisition.openings,
+      qualifications: template?.qualifications,
+      skills: template?.skills,
+      description: template?.description,
+      postingDate: requisition.postingDate,
+      expiryDate: requisition.expiryDate,
+      publishStatus: requisition.publishStatus as RequisitionPublishStatus,
+    };
+  }
+
   async updateJobRequisition(
     id: string,
     dto: UpdateJobRequisitionDto,
@@ -221,18 +251,31 @@ export class RecruitmentService {
     return requisition.save();
   }
 
-  async publishJobRequisition(id: string): Promise<JobRequisition> {
+  async publishJobRequisition(
+    id: string,
+    dto?: PublishJobRequisitionDto,
+  ): Promise<JobRequisition> {
     const requisition = await this.jobRequisitionModel.findById(id);
     if (!requisition) {
       throw new NotFoundException('Job requisition not found');
     }
 
+    // TODO[SCHEMA]: Requirement REC-023 / BR-6 assumes an "approved" state for requisitions, but schema does not explicitly enforce it.
     if (requisition.publishStatus !== RequisitionPublishStatus.DRAFT) {
       throw new BadRequestException('Only draft requisitions can be published');
     }
 
     requisition.publishStatus = RequisitionPublishStatus.PUBLISHED;
-    requisition.postingDate = requisition.postingDate ?? new Date();
+    requisition.postingDate = dto?.postingDate ?? requisition.postingDate ?? new Date();
+    requisition.expiryDate = dto?.expiryDate ?? requisition.expiryDate;
+
+    // TODO[INTEGRATION]: Push published job requisition to external careers page / CMS.
+    // Requirement: REC-023, BR-6
+    // Depends on: External careers portal integration to receive job details.
+
+    // TODO[INTEGRATION]: Push published job requisition to internal careers site or employee portal.
+    // Requirement: REC-023, BR-6
+    // Depends on: Internal careers experience for employees.
 
     return requisition.save();
   }
@@ -286,6 +329,53 @@ export class RecruitmentService {
 
     await this.applicationHistoryModel.create(historyEntry);
     return application.save();
+  }
+
+  async updateApplicationStage(
+    id: string,
+    dto: UpdateApplicationStageDto,
+  ): Promise<Application> {
+    const application = await this.applicationModel.findById(id);
+    if (!application) {
+      throw new NotFoundException('Application not found');
+    }
+
+    // TODO[INTEGRATION]: Requirement stages (Screening → Shortlisting → Interview → Offer → Hired)
+    // mapped to existing ApplicationStage enum values: screening, department_interview,
+    // hr_interview, offer.
+    const allowedStages = Object.values(ApplicationStage);
+    if (!allowedStages.includes(dto.stage)) {
+      throw new BadRequestException('Invalid application stage');
+    }
+
+    const historyEntry: Partial<ApplicationStatusHistory> = {
+      applicationId: application._id,
+      oldStage: application.currentStage,
+      newStage: dto.stage,
+      oldStatus: application.status,
+      newStatus: application.status,
+      changedBy: new Types.ObjectId(dto.changedBy),
+    };
+
+    application.currentStage = dto.stage;
+
+    await this.applicationHistoryModel.create(historyEntry);
+    const updated = await application.save();
+
+    // TODO[SCHEMA]: Application progress percentage is not stored in schema; cannot persist progress value.
+    return updated;
+  }
+
+  async getApplicationStageHistory(id: string): Promise<ApplicationStatusHistory[]> {
+    const application = await this.applicationModel.findById(id).lean();
+    if (!application) {
+      throw new NotFoundException('Application not found');
+    }
+
+    return this.applicationHistoryModel
+      .find({ applicationId: new Types.ObjectId(id) })
+      .sort({ createdAt: -1 })
+      .lean();
   }
 
   async getApplication(id: string): Promise<Application> {
