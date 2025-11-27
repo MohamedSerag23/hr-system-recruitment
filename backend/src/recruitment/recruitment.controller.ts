@@ -1,4 +1,113 @@
-import { Controller } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { RecruitmentService } from './recruitment.service';
+import { CreateJobTemplateDto } from './dto/create-job-template.dto';
+import { CreateJobRequisitionDto } from './dto/create-job-requisition.dto';
+import { ApplyToJobDto } from './dto/apply-to-job.dto';
+import { UpdateApplicationStatusDto } from './dto/update-application-status.dto';
+import { ScheduleInterviewDto } from './dto/schedule-interview.dto';
+import { RecordAssessmentDto } from './dto/record-assessment.dto';
+import { CreateOfferDto } from './dto/create-offer.dto';
+import { RespondOfferDto } from './dto/respond-offer.dto';
+import { UpdateJobTemplateDto } from './dto/update-job-template.dto';
+import { JobTemplateFiltersDto } from './dto/job-template-filters.dto';
+import { JobRequisitionFiltersDto } from './dto/job-requisition-filters.dto';
+import { UpdateJobRequisitionDto } from './dto/update-job-requisition.dto';
 
 @Controller('recruitment')
-export class RecruitmentController {}
+export class RecruitmentController {
+  constructor(private readonly recruitmentService: RecruitmentService) {}
+
+  // Job templates
+  @Post('job-templates')
+  createTemplate(@Body() dto: CreateJobTemplateDto) {
+    return this.recruitmentService.createJobTemplate(dto);
+  }
+
+  @Get('job-templates')
+  listTemplates(@Query() filter: JobTemplateFiltersDto) {
+    return this.recruitmentService.getJobTemplates(filter);
+  }
+
+  @Get('job-templates/:id')
+  getTemplate(@Param('id') id: string) {
+    return this.recruitmentService.getJobTemplateById(id);
+  }
+
+  @Patch('job-templates/:id')
+  updateTemplate(@Param('id') id: string, @Body() dto: UpdateJobTemplateDto) {
+    return this.recruitmentService.updateJobTemplate(id, dto);
+  }
+
+  // Job requisitions
+  @Post('job-requisitions')
+  createRequisition(@Body() dto: CreateJobRequisitionDto) {
+    return this.recruitmentService.createJobRequisition(dto);
+  }
+
+  @Get('job-requisitions')
+  listRequisitions(@Query() filter: JobRequisitionFiltersDto) {
+    return this.recruitmentService.getJobRequisitions(filter);
+  }
+
+  @Get('job-requisitions/:id')
+  getRequisition(@Param('id') id: string) {
+    return this.recruitmentService.getJobRequisitionById(id);
+  }
+
+  @Patch('job-requisitions/:id')
+  updateRequisition(
+    @Param('id') id: string,
+    @Body() dto: UpdateJobRequisitionDto,
+  ) {
+    return this.recruitmentService.updateJobRequisition(id, dto);
+  }
+
+  @Patch('job-requisitions/:id/publish')
+  publishRequisition(@Param('id') id: string) {
+    return this.recruitmentService.publishJobRequisition(id);
+  }
+
+  // Applications
+  @Post('applications')
+  applyToJob(@Body() dto: ApplyToJobDto) {
+    return this.recruitmentService.applyToJob(dto);
+  }
+
+  @Patch('applications/:id/status')
+  updateApplicationStatus(
+    @Param('id') id: string,
+    @Body() dto: UpdateApplicationStatusDto,
+  ) {
+    return this.recruitmentService.updateApplicationStatus(id, dto);
+  }
+
+  @Get('applications/:id')
+  getApplication(@Param('id') id: string) {
+    return this.recruitmentService.getApplication(id);
+  }
+
+  // Interviews
+  @Post('interviews')
+  scheduleInterview(@Body() dto: ScheduleInterviewDto) {
+    return this.recruitmentService.scheduleInterview(dto);
+  }
+
+  @Post('interviews/:id/assessment')
+  recordAssessment(
+    @Param('id') interviewId: string,
+    @Body() dto: RecordAssessmentDto,
+  ) {
+    return this.recruitmentService.recordAssessment({ ...dto, interviewId });
+  }
+
+  // Offers
+  @Post('offers')
+  createOffer(@Body() dto: CreateOfferDto) {
+    return this.recruitmentService.createOffer(dto);
+  }
+
+  @Patch('offers/:id/response')
+  respondToOffer(@Param('id') id: string, @Body() dto: RespondOfferDto) {
+    return this.recruitmentService.respondToOffer(id, dto);
+  }
+}
