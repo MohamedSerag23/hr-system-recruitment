@@ -31,6 +31,9 @@ import {
   SubmitInterviewFeedbackDto,
 } from './dto/submit-interview-feedback.dto';
 import { TagReferralApplicationDto } from './dto/tag-referral-application.dto';
+import { PositionAnalyticsDto } from './dto/position-analytics.dto';
+import { RecruitmentOverviewAnalyticsDto } from './dto/recruitment-overview-analytics.dto';
+import { CandidateConsentDto } from './dto/candidate-consent.dto';
 import { JobTemplate, JobTemplateDocument } from './models/job-template.schema';
 import {
   JobRequisition,
@@ -307,6 +310,17 @@ export class RecruitmentService {
       throw new BadRequestException('Job requisition is not open for applications');
     }
 
+    if (dto.consentToDataProcessing !== true) {
+      // Requirement: REC-028, BR-28, NFR-33 – consent is mandatory before storing applications in the talent pool.
+      throw new BadRequestException('Consent required before applying to a job');
+    }
+
+    await this.recordCandidateConsent({
+      candidateId: dto.candidateId,
+      consentToDataProcessing: dto.consentToDataProcessing,
+      consentToBackgroundChecks: dto.consentToBackgroundChecks,
+    });
+
     // TODO[INTEGRATION]: Validate candidate existence against Candidate/Employee Profile subsystem.
     // Requirement: REC-007, BR-12
     // Depends on: Candidate profile service to confirm applicant identity and details.
@@ -355,6 +369,25 @@ export class RecruitmentService {
     });
 
     return application;
+  }
+
+  async recordCandidateConsent(dto: CandidateConsentDto): Promise<void> {
+    // TODO[INTEGRATION]: Validate candidate existence against Candidate/Employee Profile subsystem before recording consent.
+    // Requirement: REC-028, BR-28, NFR-33
+
+    if (dto.consentToDataProcessing !== true) {
+      throw new BadRequestException(
+        'Consent to data processing must be provided for compliance requirements',
+      );
+    }
+
+    // TODO[SCHEMA]: REC-028 / BR-28 / NFR-33 require persisting consent decisions and timestamps, but current Candidate schema
+    // does not expose consent fields. Skipping persistence until schema support is available.
+
+    // TODO[COMPLIANCE]: Implement consent withdrawal, retention policies, and audit logging for GDPR/labor-law compliance.
+
+    // TODO[INTEGRATION]: Before initiating background checks for this candidate, verify consentToBackgroundChecks is granted.
+    // Requirement: REC-028, BR-28, NFR-33.
   }
 
   async updateApplicationStatus(
@@ -845,6 +878,185 @@ export class RecruitmentService {
     }
 
     return savedOffer;
+  }
+
+  /**
+   * Analytics
+   */
+  async getRecruitmentOverviewAnalytics(): Promise<RecruitmentOverviewAnalyticsDto> {
+    const openRequisitions = await this.jobRequisitionModel
+      .find({ publishStatus: { $ne: RequisitionPublishStatus.CLOSED } })
+      .lean();
+
+    // TODO[SCHEMA]: REC-009 assumes a clear "approved/open" state; current schema only exposes publishStatus.
+    const positions: PositionAnalyticsDto[] = [];
+    for (const requisition of openRequisitions) {
+      positions.push(await this.getPositionAnalytics(requisition._id.toString()));
+    }
+
+    const totalApplications = positions.reduce(
+      (sum, pos) => sum + pos.totalApplications,
+      0,
+    );
+    const totalInterviewsScheduled = positions.reduce(
+      (sum, pos) => sum + pos.totalInterviewsScheduled,
+      0,
+    );
+    const totalOffersMade = positions.reduce(
+      (sum, pos) => sum + pos.totalOffersMade,
+      0,
+    );
+    const totalHires = positions.reduce((sum, pos) => sum + pos.totalHires, 0);
+
+    const avgTimeToHireValues = positions
+      .map((p) => p.averageTimeToHireDays)
+      .filter((value): value is number => value !== undefined);
+    const averageTimeToHireDays =
+      avgTimeToHireValues.length > 0
+        ?
+            avgTimeToHireValues.reduce((sum, v) => sum + v, 0) /
+          avgTimeToHireValues.length
+        : undefined;
+
+    return {
+      totalOpenRequisitions: openRequisitions.length,
+      totalApplications,
+      totalInterviewsScheduled,
+      totalOffersMade,
+      totalHires,
+      averageTimeToHireDays,
+      positions,
+    };
+  }
+
+  async getPositionAnalytics(
+    jobRequisitionId: string,
+  ): Promise<PositionAnalyticsDto> {
+    const requisition = await this.jobRequisitionModel
+      .findById(jobRequisitionId)
+      .lean();
+    if (!requisition) {
+      throw new NotFoundException('Job requisition not found');
+    }
+
+    const template = requisition.templateId
+      ? await this.jobTemplateModel.findById(requisition.templateId).lean()
+      : null;
+
+    const applications = await this.applicationModel
+      .find({ requisitionId: requisition._id })
+      .lean();
+    const applicationIds = applications.map((app) => app._id);
+
+    const applicationsByStageMap = applications.reduce<Record<string, number>>(
+      (acc, app) => {
+        const stageKey = app.currentStage ?? 'unknown';
+        acc[stageKey] = (acc[stageKey] ?? 0) + 1;
+        return acc;
+      },
+      {},
+    );
+    const applicationsByStage = Object.entries(applicationsByStageMap).map(
+      ([stage, count]) => ({ stage, count }),
+    );
+
+    const interviews = applicationIds.length
+      ? await this.interviewModel
+          .find({ applicationId: { $in: applicationIds } })
+          .lean()
+      : [];
+    const totalInterviewsScheduled = interviews.length;
+    const totalInterviewsCompleted = interviews.filter(
+      (interview) => interview.status === InterviewStatus.COMPLETED,
+    ).length;
+
+    const offers = applicationIds.length
+      ? await this.offerModel.find({ applicationId: { $in: applicationIds } }).lean()
+      : [];
+    const totalOffersMade = offers.length;
+    const totalOffersAccepted = offers.filter(
+      (offer) =>
+        offer.finalStatus === OfferFinalStatus.APPROVED ||
+        offer.applicantResponse === OfferResponseStatus.ACCEPTED,
+    ).length;
+    const totalOffersRejected = offers.filter(
+      (offer) =>
+        offer.finalStatus === OfferFinalStatus.REJECTED ||
+        offer.applicantResponse === OfferResponseStatus.REJECTED,
+    ).length;
+
+    const hiredApplicationIds = new Set<string>(
+      applications
+        .filter((app) => app.status === ApplicationStatus.HIRED)
+        .map((app) => app._id.toString()),
+    );
+
+    const hireHistories = applicationIds.length
+      ? await this.applicationHistoryModel
+          .find({
+            applicationId: { $in: applicationIds },
+            newStatus: ApplicationStatus.HIRED,
+          })
+          .lean()
+      : [];
+    hireHistories.forEach((history) =>
+      hiredApplicationIds.add((history.applicationId as Types.ObjectId).toString()),
+    );
+    const totalHires = hiredApplicationIds.size;
+
+    // TODO[SCHEMA]: BR-33 precise time-to-hire requires explicit "hired at" timestamps; using createdAt/updatedAt approximations.
+    const timeToHireDurations: number[] = [];
+    const hireHistoryMap = hireHistories.reduce<Record<string, Date>>((acc, history) => {
+      const key = (history.applicationId as Types.ObjectId).toString();
+      const createdAtRaw = (history as any).createdAt as Date | string | undefined;
+      const createdAt = createdAtRaw ? new Date(createdAtRaw) : undefined;
+      if (createdAt && !acc[key]) {
+        acc[key] = createdAt;
+      }
+      return acc;
+    }, {});
+
+    applications
+      .filter((app) => hiredApplicationIds.has(app._id.toString()))
+      .forEach((app) => {
+        const startRaw = (app as any).createdAt as Date | string | undefined;
+        const endRaw =
+          hireHistoryMap[app._id.toString()] || (app as any).updatedAt;
+        const start = startRaw ? new Date(startRaw) : undefined;
+        const end = endRaw ? new Date(endRaw) : undefined;
+        if (start && end) {
+          const durationMs = end.getTime() - start.getTime();
+          const durationDays = durationMs / (1000 * 60 * 60 * 24);
+          if (!Number.isNaN(durationDays) && Number.isFinite(durationDays)) {
+            timeToHireDurations.push(durationDays);
+          }
+        }
+      });
+
+    const averageTimeToHireDays =
+      timeToHireDurations.length > 0
+        ? timeToHireDurations.reduce((sum, v) => sum + v, 0) /
+          timeToHireDurations.length
+        : undefined;
+
+    // TODO[SCHEMA]: BR-33 source effectiveness requires explicit source fields on applications/referrals.
+    const sources = undefined;
+
+    return {
+      requisitionId: requisition._id.toString(),
+      title: template?.title,
+      department: template?.department,
+      totalApplications: applications.length,
+      applicationsByStage,
+      totalInterviewsScheduled,
+      totalInterviewsCompleted,
+      totalOffersMade,
+      totalOffersAccepted,
+      totalOffersRejected,
+      totalHires,
+      averageTimeToHireDays,
+      sources,
+    };
   }
 
   private async sendRejectionNotification(

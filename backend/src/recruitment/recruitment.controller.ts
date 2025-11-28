@@ -22,6 +22,9 @@ import { RejectionNotificationTemplateDto } from './dto/rejection-notification-t
 import { RescheduleInterviewDto } from './dto/reschedule-interview.dto';
 import { SubmitInterviewFeedbackDto } from './dto/submit-interview-feedback.dto';
 import { TagReferralApplicationDto } from './dto/tag-referral-application.dto';
+import { PositionAnalyticsDto } from './dto/position-analytics.dto';
+import { RecruitmentOverviewAnalyticsDto } from './dto/recruitment-overview-analytics.dto';
+import { CandidateConsentDto } from './dto/candidate-consent.dto';
 
 @Controller('recruitment')
 export class RecruitmentController {
@@ -93,6 +96,17 @@ export class RecruitmentController {
     return this.recruitmentService.applyToJob(dto);
   }
 
+  @Post('candidates/:candidateId/consent')
+  recordCandidateConsent(
+    @Param('candidateId') candidateId: string,
+    @Body() dto: CandidateConsentDto,
+  ) {
+    return this.recruitmentService.recordCandidateConsent({
+      ...dto,
+      candidateId,
+    });
+  }
+
   @Patch('applications/:id/status')
   updateApplicationStatus(
     @Param('id') id: string,
@@ -157,6 +171,19 @@ export class RecruitmentController {
   @Get('communication-templates/rejection')
   getRejectionTemplates(): Promise<RejectionNotificationTemplateDto[]> {
     return this.recruitmentService.getRejectionNotificationTemplates();
+  }
+
+  // Analytics
+  @Get('analytics/overview')
+  getRecruitmentOverview(): Promise<RecruitmentOverviewAnalyticsDto> {
+    return this.recruitmentService.getRecruitmentOverviewAnalytics();
+  }
+
+  @Get('analytics/positions/:jobRequisitionId')
+  getPositionAnalytics(
+    @Param('jobRequisitionId') jobRequisitionId: string,
+  ): Promise<PositionAnalyticsDto> {
+    return this.recruitmentService.getPositionAnalytics(jobRequisitionId);
   }
 
   // Interviews
