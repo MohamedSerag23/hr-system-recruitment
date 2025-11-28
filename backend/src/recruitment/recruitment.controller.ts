@@ -19,6 +19,9 @@ import { CandidateApplicationStatusDto } from './dto/candidate-application-statu
 import { ApplicationStatusHistoryDto } from './dto/application-status-history.dto';
 import { SendRejectionNotificationDto } from './dto/send-rejection-notification.dto';
 import { RejectionNotificationTemplateDto } from './dto/rejection-notification-template.dto';
+import { RescheduleInterviewDto } from './dto/reschedule-interview.dto';
+import { SubmitInterviewFeedbackDto } from './dto/submit-interview-feedback.dto';
+import { TagReferralApplicationDto } from './dto/tag-referral-application.dto';
 
 @Controller('recruitment')
 export class RecruitmentController {
@@ -106,6 +109,17 @@ export class RecruitmentController {
     return this.recruitmentService.updateApplicationStage(id, dto);
   }
 
+  @Patch('applications/:id/tag-referral')
+  tagReferral(
+    @Param('id') id: string,
+    @Body() dto: TagReferralApplicationDto,
+  ) {
+    return this.recruitmentService.tagApplicationAsReferral({
+      ...dto,
+      applicationId: id,
+    });
+  }
+
   @Post('applications/:id/reject')
   rejectApplication(
     @Param('id') id: string,
@@ -149,6 +163,25 @@ export class RecruitmentController {
   @Post('interviews')
   scheduleInterview(@Body() dto: ScheduleInterviewDto) {
     return this.recruitmentService.scheduleInterview(dto);
+  }
+
+  @Patch('interviews/:id/reschedule')
+  rescheduleInterview(
+    @Param('id') id: string,
+    @Body() dto: RescheduleInterviewDto,
+  ) {
+    return this.recruitmentService.rescheduleInterview(id, dto);
+  }
+
+  @Post('interviews/:id/feedback')
+  submitInterviewFeedback(
+    @Param('id') interviewId: string,
+    @Body() dto: SubmitInterviewFeedbackDto,
+  ) {
+    return this.recruitmentService.submitInterviewFeedback({
+      ...dto,
+      interviewId,
+    });
   }
 
   @Post('interviews/:id/assessment')

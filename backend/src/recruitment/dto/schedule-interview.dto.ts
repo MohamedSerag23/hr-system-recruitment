@@ -1,4 +1,11 @@
-import { IsArray, IsDateString, IsEnum, IsMongoId, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import {
+  IsArray,
+  IsDateString,
+  IsEnum,
+  IsMongoId,
+  IsOptional,
+  IsString,
+} from 'class-validator';
 import { ApplicationStage } from '../enums/application-stage.enum';
 import { InterviewMethod } from '../enums/interview-method.enum';
 
@@ -10,16 +17,14 @@ export class ScheduleInterviewDto {
   stage: ApplicationStage;
 
   @IsDateString()
-  @IsOptional()
-  scheduledDate?: Date;
+  scheduledDate: Date;
 
   @IsEnum(InterviewMethod)
-  @IsOptional()
-  method?: InterviewMethod;
+  method: InterviewMethod;
 
   @IsArray()
   @IsOptional()
-  panel?: string[];
+  panelMemberIds?: string[];
 
   @IsString()
   @IsOptional()
