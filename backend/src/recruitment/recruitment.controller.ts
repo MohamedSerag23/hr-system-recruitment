@@ -22,6 +22,8 @@ import { RejectionNotificationTemplateDto } from './dto/rejection-notification-t
 import { RescheduleInterviewDto } from './dto/reschedule-interview.dto';
 import { SubmitInterviewFeedbackDto } from './dto/submit-interview-feedback.dto';
 import { TagReferralApplicationDto } from './dto/tag-referral-application.dto';
+import { PositionAnalyticsDto } from './dto/position-analytics.dto';
+import { RecruitmentOverviewAnalyticsDto } from './dto/recruitment-overview-analytics.dto';
 
 @Controller('recruitment')
 export class RecruitmentController {
@@ -157,6 +159,19 @@ export class RecruitmentController {
   @Get('communication-templates/rejection')
   getRejectionTemplates(): Promise<RejectionNotificationTemplateDto[]> {
     return this.recruitmentService.getRejectionNotificationTemplates();
+  }
+
+  // Analytics
+  @Get('analytics/overview')
+  getRecruitmentOverview(): Promise<RecruitmentOverviewAnalyticsDto> {
+    return this.recruitmentService.getRecruitmentOverviewAnalytics();
+  }
+
+  @Get('analytics/positions/:jobRequisitionId')
+  getPositionAnalytics(
+    @Param('jobRequisitionId') jobRequisitionId: string,
+  ): Promise<PositionAnalyticsDto> {
+    return this.recruitmentService.getPositionAnalytics(jobRequisitionId);
   }
 
   // Interviews
