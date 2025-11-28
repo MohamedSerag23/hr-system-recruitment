@@ -25,6 +25,8 @@ import { TagReferralApplicationDto } from './dto/tag-referral-application.dto';
 import { PositionAnalyticsDto } from './dto/position-analytics.dto';
 import { RecruitmentOverviewAnalyticsDto } from './dto/recruitment-overview-analytics.dto';
 import { CandidateConsentDto } from './dto/candidate-consent.dto';
+import { UpdateOfferApprovalStatusDto } from './dto/update-offer-approval-status.dto';
+import { SendOfferDto } from './dto/send-offer.dto';
 
 @Controller('recruitment')
 export class RecruitmentController {
@@ -225,7 +227,26 @@ export class RecruitmentController {
     return this.recruitmentService.createOffer(dto);
   }
 
-  @Patch('offers/:id/response')
+  @Patch('offers/:id/approval')
+  updateOfferApproval(
+    @Param('id') id: string,
+    @Body() dto: UpdateOfferApprovalStatusDto,
+  ) {
+    return this.recruitmentService.updateOfferApprovalStatus({
+      ...dto,
+      offerId: id,
+    });
+  }
+
+  @Post('offers/:id/send')
+  sendOffer(@Param('id') id: string, @Body() dto: SendOfferDto) {
+    return this.recruitmentService.sendOfferToCandidate({
+      ...dto,
+      offerId: id,
+    });
+  }
+
+  @Post('offers/:id/respond')
   respondToOffer(@Param('id') id: string, @Body() dto: RespondOfferDto) {
     return this.recruitmentService.respondToOffer(id, dto);
   }

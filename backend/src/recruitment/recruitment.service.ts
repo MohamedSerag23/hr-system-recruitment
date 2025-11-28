@@ -34,6 +34,8 @@ import { TagReferralApplicationDto } from './dto/tag-referral-application.dto';
 import { PositionAnalyticsDto } from './dto/position-analytics.dto';
 import { RecruitmentOverviewAnalyticsDto } from './dto/recruitment-overview-analytics.dto';
 import { CandidateConsentDto } from './dto/candidate-consent.dto';
+import { UpdateOfferApprovalStatusDto } from './dto/update-offer-approval-status.dto';
+import { SendOfferDto } from './dto/send-offer.dto';
 import { JobTemplate, JobTemplateDocument } from './models/job-template.schema';
 import {
   JobRequisition,
@@ -55,6 +57,7 @@ import { ApplicationStage } from './enums/application-stage.enum';
 import { InterviewStatus } from './enums/interview-status.enum';
 import { OfferFinalStatus } from './enums/offer-final-status.enum';
 import { OfferResponseStatus } from './enums/offer-response-status.enum';
+import { ApprovalStatus } from './enums/approval-status.enum';
 import { RequisitionPublishStatus } from './dto/update-requisition-status.dto';
 
 @Injectable()
@@ -801,9 +804,32 @@ export class RecruitmentService {
       throw new NotFoundException('Application not found');
     }
 
+    const candidateObjectId = dto.candidateId
+      ? new Types.ObjectId(dto.candidateId)
+      : (application.candidateId as Types.ObjectId);
+    if (
+      application.candidateId &&
+      dto.candidateId &&
+      application.candidateId.toString() !== dto.candidateId
+    ) {
+      throw new BadRequestException(
+        'Candidate does not match the application for this offer',
+      );
+    }
+
+    const duplicateOffer = await this.offerModel
+      .findOne({ applicationId: application._id })
+      .lean();
+    if (duplicateOffer) {
+      throw new ConflictException('An offer already exists for this application');
+    }
+
+    // TODO[SCHEMA]: REC-018 / BR-26(a,d) require rich, customizable offer letter data (compensation, benefits, terms).
+    // Using existing Offer fields only.
+
     const offer = await this.offerModel.create({
       applicationId: new Types.ObjectId(dto.applicationId),
-      candidateId: new Types.ObjectId(dto.candidateId),
+      candidateId: candidateObjectId,
       hrEmployeeId: dto.hrEmployeeId
         ? new Types.ObjectId(dto.hrEmployeeId)
         : undefined,
@@ -818,7 +844,7 @@ export class RecruitmentService {
       approvers: dto.approvers?.map((approver) => ({
         ...approver,
         employeeId: new Types.ObjectId(approver.employeeId),
-        status: approver.status ?? undefined,
+        status: approver.status ?? ApprovalStatus.PENDING,
       })),
     });
 
@@ -837,6 +863,82 @@ export class RecruitmentService {
     return offer;
   }
 
+  async updateOfferApprovalStatus(
+    dto: UpdateOfferApprovalStatusDto,
+  ): Promise<Offer> {
+    const offer = await this.offerModel.findById(dto.offerId);
+    if (!offer) {
+      throw new NotFoundException('Offer not found');
+    }
+
+    const approverId = new Types.ObjectId(dto.approvedBy);
+    const approvalStatus = dto.approved
+      ? ApprovalStatus.APPROVED
+      : ApprovalStatus.REJECTED;
+
+    const existingIndex = Array.isArray(offer.approvers)
+      ? offer.approvers.findIndex(
+          (entry: any) => entry.employeeId?.toString?.() === approverId.toString(),
+        )
+      : -1;
+
+    const approvalEntry = {
+      employeeId: approverId,
+      status: approvalStatus,
+      actionDate: new Date(),
+      comment: dto.comments,
+    } as any;
+
+    if (existingIndex >= 0) {
+      offer.approvers[existingIndex] = {
+        ...offer.approvers[existingIndex],
+        ...approvalEntry,
+      };
+    } else {
+      offer.approvers = [...(offer.approvers ?? []), approvalEntry];
+    }
+
+    if (dto.approved) {
+      offer.finalStatus = OfferFinalStatus.APPROVED;
+    } else {
+      offer.finalStatus = OfferFinalStatus.REJECTED;
+    }
+
+    // TODO[INTEGRATION]: Persist detailed financial/managerial approval trail in Financial module.
+    // Requirement: REC-014, BR-26(b).
+
+    return offer.save();
+  }
+
+  async sendOfferToCandidate(dto: SendOfferDto): Promise<Offer> {
+    const offer = await this.offerModel.findById(dto.offerId);
+    if (!offer) {
+      throw new NotFoundException('Offer not found');
+    }
+
+    if (offer.finalStatus !== OfferFinalStatus.APPROVED) {
+      throw new BadRequestException('Offer must be approved before sending');
+    }
+
+    const subject = dto.messageOverride
+      ? 'Offer Letter'
+      : 'Offer Letter: Next steps for your application';
+    const body =
+      dto.messageOverride ??
+      'Please review the attached offer letter. We look forward to your response.';
+
+    // TODO[INTEGRATION]: Plug into email/e-signature service to send the offer letter.
+    // Requirement: REC-018, BR-26(a,c,d), BR-37.
+    // Depends on: External communication/notification service and e-signature provider.
+
+    // TODO[SCHEMA]: BR-37 requires storing communication logs (offer send events) in applicant profile.
+    // Current schema has no explicit CommunicationLog entity.
+    void subject;
+    void body;
+
+    return offer.save();
+  }
+
   async respondToOffer(id: string, dto: RespondOfferDto): Promise<Offer> {
     const offer = await this.offerModel.findById(id);
     if (!offer) {
@@ -850,34 +952,76 @@ export class RecruitmentService {
 
     if (dto.applicantResponse === OfferResponseStatus.ACCEPTED) {
       offer.finalStatus = OfferFinalStatus.APPROVED;
-      // TODO[INTEGRATION]: Trigger onboarding workflow once offer is accepted.
-      // Requirement: REC-029 / ONB-001, ONB-002
-      // Depends on: Onboarding module to receive candidate and contract info.
+
+      const application = await this.applicationModel.findById(offer.applicationId);
+      if (application) {
+        await this.updateApplicationStatus(application.id, {
+          status: ApplicationStatus.HIRED,
+          changedBy:
+            offer.hrEmployeeId?.toString() ||
+            application.assignedHr?.toString() ||
+            offer.candidateId.toString(),
+          currentStage: application.currentStage,
+        });
+      }
+
+      await this.triggerOnboardingForAcceptedOffer(offer);
+      // TODO[SCHEMA]: ApplicationStage enum lacks an explicit "hired" stage; retaining existing stage while marking status hired.
     }
 
     if (dto.applicantResponse === OfferResponseStatus.REJECTED) {
       offer.finalStatus = OfferFinalStatus.REJECTED;
-    }
-
-    const savedOffer = await offer.save();
-
-    const application = await this.applicationModel.findById(offer.applicationId);
-    if (application) {
-      if (dto.applicantResponse === OfferResponseStatus.REJECTED) {
+      const application = await this.applicationModel.findById(offer.applicationId);
+      if (application) {
         await this.rejectApplication(application.id, {
           changedBy: offer.candidateId.toString(),
           rejectionReason: 'Candidate declined the offer',
           templateKey: dto.finalStatus,
         });
-      } else {
-        await this.notifyCandidateOnStatusChange(application, {
-          newStatus: application.status,
-          newStage: application.currentStage,
-        });
       }
     }
 
+    const savedOffer = await offer.save();
+
+    // TODO[INTEGRATION]: Store communication log for offer response events (BR-37).
+
+    const application = await this.applicationModel.findById(offer.applicationId);
+    if (application) {
+      await this.notifyCandidateOnStatusChange(application, {
+        newStatus: application.status,
+        newStage: application.currentStage,
+      });
+      await this.notifyRecruiterAndManagerOnStatusChange(application, {
+        newStatus: application.status,
+        newStage: application.currentStage,
+      });
+    }
+
     return savedOffer;
+  }
+
+  private async triggerOnboardingForAcceptedOffer(
+    offer: Offer | OfferDocument,
+  ): Promise<void> {
+    const application = await this.applicationModel
+      .findById((offer as any).applicationId)
+      .lean();
+    const requisition = application
+      ? await this.jobRequisitionModel
+          .findById((application as any).requisitionId)
+          .lean()
+      : null;
+
+    const onboardingPayload = {
+      candidateId: (offer as any).candidateId?.toString?.(),
+      applicationId: (offer as any).applicationId?.toString?.(),
+      jobRequisitionId: requisition?._id?.toString?.(),
+      proposedStartDate: (offer as any).deadline,
+    };
+
+    // TODO[INTEGRATION]: Call Onboarding module to create pre-boarding tasks (contract signing, document upload, forms, etc.).
+    // Requirement: REC-029, BR-26(c).
+    void onboardingPayload;
   }
 
   /**
