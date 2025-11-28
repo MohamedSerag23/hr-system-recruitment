@@ -21,6 +21,16 @@ import { JobTemplateFiltersDto } from './dto/job-template-filters.dto';
 import { JobRequisitionFiltersDto } from './dto/job-requisition-filters.dto';
 import { CareersPageJobPreviewDto } from './dto/careers-page-job-preview.dto';
 import { PublishJobRequisitionDto } from './dto/publish-job-requisition.dto';
+import { CandidateApplicationStatusDto } from './dto/candidate-application-status.dto';
+import { ApplicationStatusHistoryDto } from './dto/application-status-history.dto';
+import { SendRejectionNotificationDto } from './dto/send-rejection-notification.dto';
+import { RejectionNotificationTemplateDto } from './dto/rejection-notification-template.dto';
+import { RescheduleInterviewDto } from './dto/reschedule-interview.dto';
+import {
+  AssessmentFormConfigDto,
+  SubmitInterviewFeedbackDto,
+} from './dto/submit-interview-feedback.dto';
+import { TagReferralApplicationDto } from './dto/tag-referral-application.dto';
 import { JobTemplate, JobTemplateDocument } from './models/job-template.schema';
 import {
   JobRequisition,
@@ -334,6 +344,16 @@ export class RecruitmentService {
     // TODO[INTEGRATION]: Expose talent pool search/filter capabilities over applications and candidates.
     // Requirement: REC-007, BR-12.
 
+    await this.notifyCandidateOnStatusChange(application, {
+      newStage: application.currentStage,
+      newStatus: application.status,
+    });
+
+    await this.notifyRecruiterAndManagerOnStatusChange(application, {
+      newStage: application.currentStage,
+      newStatus: application.status,
+    });
+
     return application;
   }
 
@@ -352,6 +372,20 @@ export class RecruitmentService {
       );
     }
 
+    if (dto.currentStage) {
+      const allowedStages = Object.values(ApplicationStage);
+      if (!allowedStages.includes(dto.currentStage)) {
+        throw new BadRequestException('Invalid application stage');
+      }
+    }
+
+    if (dto.status) {
+      const allowedStatuses = Object.values(ApplicationStatus);
+      if (!allowedStatuses.includes(dto.status)) {
+        throw new BadRequestException('Invalid application status');
+      }
+    }
+
     const historyEntry: Partial<ApplicationStatusHistory> = {
       applicationId: application._id,
       oldStage: application.currentStage,
@@ -365,7 +399,27 @@ export class RecruitmentService {
     if (dto.status) application.status = dto.status;
 
     await this.applicationHistoryModel.create(historyEntry);
-    return application.save();
+    const updated = await application.save();
+
+    if (dto.status === ApplicationStatus.REJECTED) {
+      await this.sendRejectionNotification(updated, {
+        changedBy: dto.changedBy,
+        rejectionReason: 'Application status set to rejected',
+        templateKey: undefined,
+      });
+    }
+
+    await this.notifyCandidateOnStatusChange(updated, {
+      newStage: dto.currentStage,
+      newStatus: dto.status,
+    });
+
+    await this.notifyRecruiterAndManagerOnStatusChange(updated, {
+      newStage: dto.currentStage,
+      newStatus: dto.status,
+    });
+
+    return updated;
   }
 
   async updateApplicationStage(
@@ -399,8 +453,75 @@ export class RecruitmentService {
     await this.applicationHistoryModel.create(historyEntry);
     const updated = await application.save();
 
+    await this.notifyCandidateOnStatusChange(updated, { newStage: dto.stage });
+    await this.notifyRecruiterAndManagerOnStatusChange(updated, {
+      newStage: dto.stage,
+      newStatus: application.status,
+    });
+
     // TODO[SCHEMA]: Application progress percentage is not stored in schema; cannot persist progress value.
     return updated;
+  }
+
+  async rejectApplication(
+    applicationId: string,
+    dto: SendRejectionNotificationDto,
+  ): Promise<Application> {
+    const application = await this.applicationModel.findById(applicationId);
+    if (!application) {
+      throw new NotFoundException('Application not found');
+    }
+
+    if (application.status === ApplicationStatus.HIRED) {
+      // Requirement: REC-022. Prevent changing final hired applications.
+      throw new BadRequestException('Cannot reject an application already hired');
+    }
+
+    if (application.status === ApplicationStatus.REJECTED) {
+      // Requirement: REC-022. Avoid duplicate rejection notifications.
+      throw new BadRequestException('Application is already rejected');
+    }
+
+    const historyEntry: Partial<ApplicationStatusHistory> = {
+      applicationId: application._id,
+      oldStage: application.currentStage,
+      newStage: application.currentStage,
+      oldStatus: application.status,
+      newStatus: ApplicationStatus.REJECTED,
+      changedBy: new Types.ObjectId(dto.changedBy),
+    };
+
+    application.status = ApplicationStatus.REJECTED;
+
+    await this.applicationHistoryModel.create(historyEntry);
+    const updated = await application.save();
+
+    await this.sendRejectionNotification(updated, dto);
+    await this.notifyCandidateOnStatusChange(updated, {
+      newStatus: ApplicationStatus.REJECTED,
+    });
+    await this.notifyRecruiterAndManagerOnStatusChange(updated, {
+      newStatus: ApplicationStatus.REJECTED,
+      newStage: application.currentStage,
+    });
+
+    return updated;
+  }
+
+  async tagApplicationAsReferral(
+    dto: TagReferralApplicationDto,
+  ): Promise<Application> {
+    const application = await this.applicationModel.findById(dto.applicationId);
+    if (!application) {
+      throw new NotFoundException('Application not found');
+    }
+
+    // TODO[SCHEMA]: REC-030 / BR-14 / BR-25 require referral flags or source fields on applications.
+    // Current Application schema does not include referral-related properties; returning application unchanged.
+    void dto.referralId;
+    void dto.referralSource;
+
+    return application;
   }
 
   async getApplicationStageHistory(id: string): Promise<ApplicationStatusHistory[]> {
@@ -424,6 +545,108 @@ export class RecruitmentService {
   }
 
   /**
+   * Candidate-facing status views
+   */
+  async getCandidateApplicationsWithStatus(
+    candidateId: string,
+  ): Promise<CandidateApplicationStatusDto[]> {
+    const candidateObjectId = new Types.ObjectId(candidateId);
+    const applications = await this.applicationModel
+      .find({ candidateId: candidateObjectId })
+      .lean();
+
+    if (!applications.length) {
+      return [];
+    }
+
+    const requisitionIds = Array.from(
+      new Set(applications.map((app) => app.requisitionId.toString())),
+    ).map((id) => new Types.ObjectId(id));
+
+    const requisitions = await this.jobRequisitionModel
+      .find({ _id: { $in: requisitionIds } })
+      .lean();
+    const requisitionMap = new Map(
+      requisitions.map((req) => [req._id.toString(), req]),
+    );
+
+    const templateIds = Array.from(
+      new Set(
+        requisitions
+          .map((req) => req.templateId?.toString())
+          .filter(Boolean) as string[],
+      ),
+    ).map((id) => new Types.ObjectId(id));
+
+    const templates = templateIds.length
+      ? await this.jobTemplateModel.find({ _id: { $in: templateIds } }).lean()
+      : [];
+    const templateMap = new Map(templates.map((tpl) => [tpl._id.toString(), tpl]));
+
+    return applications.map((application) => {
+      const requisition = requisitionMap.get(
+        application.requisitionId.toString(),
+      );
+      const template = requisition?.templateId
+        ? templateMap.get(requisition.templateId.toString())
+        : undefined;
+
+      return {
+        applicationId: application._id.toString(),
+        requisitionId: application.requisitionId.toString(),
+        jobTitle: template?.title,
+        location: requisition?.location,
+        status: application.status,
+        stage: application.currentStage,
+        lastUpdated:
+          (application as any).updatedAt || (application as any).createdAt,
+        // TODO[INTEGRATION]: Enrich candidate applications with job title from JobRequisition/JobTemplate.
+        // Requirement: REC-017, BR-27.
+      } as CandidateApplicationStatusDto;
+    });
+  }
+
+  async getApplicationStatusTimeline(
+    applicationId: string,
+  ): Promise<ApplicationStatusHistoryDto[]> {
+    const application = await this.applicationModel.findById(applicationId).lean();
+    if (!application) {
+      throw new NotFoundException('Application not found');
+    }
+
+    const history = await this.applicationHistoryModel
+      .find({ applicationId: new Types.ObjectId(applicationId) })
+      .sort({ createdAt: 1 })
+      .lean();
+
+    return history.map((entry) => ({
+      applicationId: entry.applicationId.toString(),
+      oldStage: entry.oldStage,
+      newStage: entry.newStage,
+      oldStatus: entry.oldStatus,
+      newStatus: entry.newStatus,
+      changedBy: entry.changedBy.toString(),
+      changedAt: (entry as any).createdAt,
+    }));
+  }
+
+  getRejectionNotificationTemplates(): Promise<
+    RejectionNotificationTemplateDto[]
+  > {
+    const templates: RejectionNotificationTemplateDto[] = [
+      {
+        templateKey: 'default',
+        subject: 'Application Update: Thank you for applying',
+        body:
+          'Thank you for your interest. We appreciate the time you invested in applying. After review, we will not be moving forward at this time.',
+        // TODO[SCHEMA]: REC-022 / BR-37 suggest reusable rejection email templates, but schema has no dedicated template entity.
+      },
+    ];
+
+    return Promise.resolve(templates);
+  }
+
+  /**
    * Interviews and assessments
    */
   async scheduleInterview(dto: ScheduleInterviewDto): Promise<Interview> {
@@ -432,12 +655,14 @@ export class RecruitmentService {
       throw new NotFoundException('Application not found');
     }
 
+    const panelMembers = dto.panelMemberIds ?? [];
+
     const interview = await this.interviewModel.create({
       applicationId: new Types.ObjectId(dto.applicationId),
       stage: dto.stage,
       scheduledDate: dto.scheduledDate,
       method: dto.method,
-      panel: dto.panel?.map((member) => new Types.ObjectId(member)),
+      panel: panelMembers.map((member) => new Types.ObjectId(member)),
       calendarEventId: dto.calendarEventId,
       videoLink: dto.videoLink,
       status: InterviewStatus.SCHEDULED,
@@ -451,7 +676,67 @@ export class RecruitmentService {
       });
     }
 
+    await this.notifyInterviewParticipants(interview, application);
+
     return interview;
+  }
+
+  async rescheduleInterview(
+    interviewId: string,
+    dto: RescheduleInterviewDto,
+  ): Promise<Interview> {
+    const interview = await this.interviewModel.findById(interviewId);
+    if (!interview) {
+      throw new NotFoundException('Interview not found');
+    }
+
+    interview.scheduledDate = dto.scheduledDate;
+    interview.calendarEventId = dto.calendarEventId ?? interview.calendarEventId;
+
+    // TODO[SCHEMA]: Interview schema has no explicit reschedule status; keeping status as scheduled.
+
+    const updated = await interview.save();
+
+    const application = await this.applicationModel.findById(interview.applicationId);
+    if (application) {
+      await this.notifyInterviewParticipants(updated, application);
+    }
+
+    return updated;
+  }
+
+  async submitInterviewFeedback(
+    dto: SubmitInterviewFeedbackDto,
+  ): Promise<AssessmentResult> {
+    const interview = await this.interviewModel.findById(dto.interviewId);
+    if (!interview) {
+      throw new NotFoundException('Interview not found');
+    }
+
+    const assessment = await this.assessmentResultModel.create({
+      interviewId: new Types.ObjectId(dto.interviewId),
+      interviewerId: new Types.ObjectId(dto.submittedBy),
+      score: dto.overallRating ?? 0,
+      comments: dto.comments,
+    });
+
+    interview.feedbackId = assessment._id as unknown as Types.ObjectId;
+    interview.status = InterviewStatus.COMPLETED;
+    await interview.save();
+
+    // TODO[SCHEMA]: criteriaScores are captured in DTO but not persisted due to schema limitations.
+
+    return assessment;
+  }
+
+  async getAssessmentFormForRole(): Promise<AssessmentFormConfigDto> {
+    // TODO[SCHEMA]: REC-020 / BR-21 / BR-23 configurable assessment forms are not modeled.
+    return {
+      criteria: [
+        { key: 'communication', label: 'Communication' },
+        { key: 'role_fit', label: 'Role Fit' },
+      ],
+    };
   }
 
   async recordAssessment(dto: RecordAssessmentDto): Promise<AssessmentResult> {
@@ -541,6 +826,154 @@ export class RecruitmentService {
       offer.finalStatus = OfferFinalStatus.REJECTED;
     }
 
-    return offer.save();
+    const savedOffer = await offer.save();
+
+    const application = await this.applicationModel.findById(offer.applicationId);
+    if (application) {
+      if (dto.applicantResponse === OfferResponseStatus.REJECTED) {
+        await this.rejectApplication(application.id, {
+          changedBy: offer.candidateId.toString(),
+          rejectionReason: 'Candidate declined the offer',
+          templateKey: dto.finalStatus,
+        });
+      } else {
+        await this.notifyCandidateOnStatusChange(application, {
+          newStatus: application.status,
+          newStage: application.currentStage,
+        });
+      }
+    }
+
+    return savedOffer;
+  }
+
+  private async sendRejectionNotification(
+    application: Application | ApplicationDocument,
+    dto: SendRejectionNotificationDto,
+  ): Promise<void> {
+    const requisition = await this.jobRequisitionModel
+      .findById((application as any).requisitionId)
+      .lean();
+    const template =
+      dto.templateKey && dto.templateKey !== 'default'
+        ? undefined
+        : {
+            subject: 'Application Update: Thank you for applying',
+            body:
+              'Thank you for your application. After careful consideration, we will not be moving forward at this time.',
+          };
+
+    const roleLabel = requisition?.requisitionId
+      ? ` for requisition ${requisition.requisitionId}`
+      : '';
+    const reasonText = dto.rejectionReason
+      ? ` Reason: ${dto.rejectionReason}.`
+      : '';
+
+    const message = `${template?.body ?? 'Your application has been declined.'}${roleLabel}.${reasonText}`;
+
+    // TODO[INTEGRATION]: Send rejection email to candidate using template.
+    // Requirement: REC-022, BR-36, BR-37.
+    // Depends on: External communication/notification service for email/SMS.
+    // TODO[INTEGRATION]: Persist communication log in NotificationLog / CommunicationLog linked to Application/Candidate.
+    // Requirement: REC-022, BR-37.
+
+    void template;
+    void message;
+  }
+
+  private async notifyRecruiterAndManagerOnStatusChange(
+    application: Application | ApplicationDocument,
+    payload: { newStatus?: ApplicationStatus; newStage?: ApplicationStage },
+  ): Promise<void> {
+    const requisition = await this.jobRequisitionModel
+      .findById((application as any).requisitionId)
+      .lean();
+
+    const recipients = [
+      (application as any).assignedHr?.toString?.(),
+      requisition?.hiringManagerId?.toString?.(),
+    ].filter(Boolean) as string[];
+
+    if (!recipients.length) {
+      return;
+    }
+
+    const messageParts: string[] = [];
+    if (payload.newStage) {
+      messageParts.push(`stage ${payload.newStage}`);
+    }
+    if (payload.newStatus) {
+      messageParts.push(`status ${payload.newStatus}`);
+    }
+    const description = messageParts.length
+      ? messageParts.join(' and ')
+      : 'an updated state';
+
+    const message = `Application ${
+      (application as any)._id
+    } is now in ${description}.`;
+
+    // TODO[INTEGRATION]: Send email / in-app notification to assigned recruiter and hiring manager when application stage/status changes.
+    // Requirement: REC-008, BR-11.
+    // Depends on: Notification/Communication module for staff alerts.
+
+    void message;
+  }
+
+  private async notifyInterviewParticipants(
+    interview: Interview | InterviewDocument,
+    application: Application | ApplicationDocument,
+  ): Promise<void> {
+    const panelMembers = (interview as any).panel?.map((id: any) =>
+      id.toString(),
+    );
+    const scheduledDate = (interview as any).scheduledDate;
+    const mode = (interview as any).method;
+
+    // TODO[INTEGRATION]: Send calendar invites/notifications to candidate and panel members.
+    // Requirement: REC-010, REC-021, BR-19, BR-20.
+    // Depends on: Time Management/Calendar subsystem and Notification service.
+
+    // TODO[INTEGRATION]: Validate panel availability before confirming the slot.
+    // Requirement: REC-021, BR-19, BR-20.
+
+    void panelMembers;
+    void scheduledDate;
+    void mode;
+    void application;
+  }
+
+  /**
+   * This helper surfaces status/stage changes to the Candidate Self-Service Portal via
+   * downstream notification channels (email/SMS/push) once integrated.
+   * Requirement: REC-017, BR-27, BR-36.
+   */
+  private async notifyCandidateOnStatusChange(
+    application: Application | ApplicationDocument,
+    payload: { newStatus?: ApplicationStatus; newStage?: ApplicationStage },
+  ): Promise<void> {
+    const requisitionId = (application as any).requisitionId?.toString?.();
+    const messageParts: string[] = [];
+    if (payload.newStage) {
+      messageParts.push(`stage ${payload.newStage}`);
+    }
+    if (payload.newStatus) {
+      messageParts.push(`status ${payload.newStatus}`);
+    }
+    const description = messageParts.length
+      ? messageParts.join(' and ')
+      : 'an updated state';
+
+    const message = `Your application${
+      requisitionId ? ` for requisition ${requisitionId}` : ''
+    } is now in ${description}.`;
+
+    // TODO[INTEGRATION]: Send email / in-app notification to the candidate when application status/stage changes.
+    // Requirement: REC-017, BR-27, BR-36.
+    // Depends on: Notification/Communication module (email/SMS/push), Candidate Self-Service Portal.
+    // TODO[INTEGRATION]: Real-time delivery (WebSocket/SSE) for live status visualization is out of scope here.
+
+    void message; // placeholder to avoid unused variable linting until integration is wired.
   }
 }

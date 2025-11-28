@@ -15,6 +15,13 @@ import { JobRequisitionFiltersDto } from './dto/job-requisition-filters.dto';
 import { UpdateJobRequisitionDto } from './dto/update-job-requisition.dto';
 import { PublishJobRequisitionDto } from './dto/publish-job-requisition.dto';
 import { CareersPageJobPreviewDto } from './dto/careers-page-job-preview.dto';
+import { CandidateApplicationStatusDto } from './dto/candidate-application-status.dto';
+import { ApplicationStatusHistoryDto } from './dto/application-status-history.dto';
+import { SendRejectionNotificationDto } from './dto/send-rejection-notification.dto';
+import { RejectionNotificationTemplateDto } from './dto/rejection-notification-template.dto';
+import { RescheduleInterviewDto } from './dto/reschedule-interview.dto';
+import { SubmitInterviewFeedbackDto } from './dto/submit-interview-feedback.dto';
+import { TagReferralApplicationDto } from './dto/tag-referral-application.dto';
 
 @Controller('recruitment')
 export class RecruitmentController {
@@ -102,6 +109,25 @@ export class RecruitmentController {
     return this.recruitmentService.updateApplicationStage(id, dto);
   }
 
+  @Patch('applications/:id/tag-referral')
+  tagReferral(
+    @Param('id') id: string,
+    @Body() dto: TagReferralApplicationDto,
+  ) {
+    return this.recruitmentService.tagApplicationAsReferral({
+      ...dto,
+      applicationId: id,
+    });
+  }
+
+  @Post('applications/:id/reject')
+  rejectApplication(
+    @Param('id') id: string,
+    @Body() dto: SendRejectionNotificationDto,
+  ) {
+    return this.recruitmentService.rejectApplication(id, dto);
+  }
+
   @Get('applications/:id/stage-history')
   getStageHistory(@Param('id') id: string) {
     return this.recruitmentService.getApplicationStageHistory(id);
@@ -112,10 +138,50 @@ export class RecruitmentController {
     return this.recruitmentService.getApplication(id);
   }
 
+  @Get('candidates/:candidateId/applications')
+  getCandidateApplications(
+    @Param('candidateId') candidateId: string,
+  ): Promise<CandidateApplicationStatusDto[]> {
+    return this.recruitmentService.getCandidateApplicationsWithStatus(
+      candidateId,
+    );
+  }
+
+  @Get('applications/:id/status-timeline')
+  getApplicationStatusTimeline(
+    @Param('id') id: string,
+  ): Promise<ApplicationStatusHistoryDto[]> {
+    return this.recruitmentService.getApplicationStatusTimeline(id);
+  }
+
+  @Get('communication-templates/rejection')
+  getRejectionTemplates(): Promise<RejectionNotificationTemplateDto[]> {
+    return this.recruitmentService.getRejectionNotificationTemplates();
+  }
+
   // Interviews
   @Post('interviews')
   scheduleInterview(@Body() dto: ScheduleInterviewDto) {
     return this.recruitmentService.scheduleInterview(dto);
+  }
+
+  @Patch('interviews/:id/reschedule')
+  rescheduleInterview(
+    @Param('id') id: string,
+    @Body() dto: RescheduleInterviewDto,
+  ) {
+    return this.recruitmentService.rescheduleInterview(id, dto);
+  }
+
+  @Post('interviews/:id/feedback')
+  submitInterviewFeedback(
+    @Param('id') interviewId: string,
+    @Body() dto: SubmitInterviewFeedbackDto,
+  ) {
+    return this.recruitmentService.submitInterviewFeedback({
+      ...dto,
+      interviewId,
+    });
   }
 
   @Post('interviews/:id/assessment')
