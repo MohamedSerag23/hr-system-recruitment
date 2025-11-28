@@ -33,6 +33,7 @@ import {
 import { TagReferralApplicationDto } from './dto/tag-referral-application.dto';
 import { PositionAnalyticsDto } from './dto/position-analytics.dto';
 import { RecruitmentOverviewAnalyticsDto } from './dto/recruitment-overview-analytics.dto';
+import { CandidateConsentDto } from './dto/candidate-consent.dto';
 import { JobTemplate, JobTemplateDocument } from './models/job-template.schema';
 import {
   JobRequisition,
@@ -309,6 +310,17 @@ export class RecruitmentService {
       throw new BadRequestException('Job requisition is not open for applications');
     }
 
+    if (dto.consentToDataProcessing !== true) {
+      // Requirement: REC-028, BR-28, NFR-33 – consent is mandatory before storing applications in the talent pool.
+      throw new BadRequestException('Consent required before applying to a job');
+    }
+
+    await this.recordCandidateConsent({
+      candidateId: dto.candidateId,
+      consentToDataProcessing: dto.consentToDataProcessing,
+      consentToBackgroundChecks: dto.consentToBackgroundChecks,
+    });
+
     // TODO[INTEGRATION]: Validate candidate existence against Candidate/Employee Profile subsystem.
     // Requirement: REC-007, BR-12
     // Depends on: Candidate profile service to confirm applicant identity and details.
@@ -357,6 +369,25 @@ export class RecruitmentService {
     });
 
     return application;
+  }
+
+  async recordCandidateConsent(dto: CandidateConsentDto): Promise<void> {
+    // TODO[INTEGRATION]: Validate candidate existence against Candidate/Employee Profile subsystem before recording consent.
+    // Requirement: REC-028, BR-28, NFR-33
+
+    if (dto.consentToDataProcessing !== true) {
+      throw new BadRequestException(
+        'Consent to data processing must be provided for compliance requirements',
+      );
+    }
+
+    // TODO[SCHEMA]: REC-028 / BR-28 / NFR-33 require persisting consent decisions and timestamps, but current Candidate schema
+    // does not expose consent fields. Skipping persistence until schema support is available.
+
+    // TODO[COMPLIANCE]: Implement consent withdrawal, retention policies, and audit logging for GDPR/labor-law compliance.
+
+    // TODO[INTEGRATION]: Before initiating background checks for this candidate, verify consentToBackgroundChecks is granted.
+    // Requirement: REC-028, BR-28, NFR-33.
   }
 
   async updateApplicationStatus(

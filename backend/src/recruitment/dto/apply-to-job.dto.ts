@@ -1,4 +1,4 @@
-import { IsMongoId, IsOptional } from 'class-validator';
+import { IsBoolean, IsMongoId, IsOptional } from 'class-validator';
 
 export class ApplyToJobDto {
   @IsMongoId()
@@ -17,4 +17,14 @@ export class ApplyToJobDto {
   @IsMongoId()
   @IsOptional()
   resumeDocumentId?: string;
+
+  // Requirement: REC-028, BR-28, NFR-33 – candidates must provide explicit consent before storing
+  // their data in the talent pool. This flag is required for apply-to-job submissions to enforce
+  // consent at the point of data collection.
+  @IsBoolean()
+  consentToDataProcessing: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  consentToBackgroundChecks?: boolean;
 }

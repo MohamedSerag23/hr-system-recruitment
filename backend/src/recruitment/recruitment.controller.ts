@@ -24,6 +24,7 @@ import { SubmitInterviewFeedbackDto } from './dto/submit-interview-feedback.dto'
 import { TagReferralApplicationDto } from './dto/tag-referral-application.dto';
 import { PositionAnalyticsDto } from './dto/position-analytics.dto';
 import { RecruitmentOverviewAnalyticsDto } from './dto/recruitment-overview-analytics.dto';
+import { CandidateConsentDto } from './dto/candidate-consent.dto';
 
 @Controller('recruitment')
 export class RecruitmentController {
@@ -93,6 +94,17 @@ export class RecruitmentController {
   @Post('applications')
   applyToJob(@Body() dto: ApplyToJobDto) {
     return this.recruitmentService.applyToJob(dto);
+  }
+
+  @Post('candidates/:candidateId/consent')
+  recordCandidateConsent(
+    @Param('candidateId') candidateId: string,
+    @Body() dto: CandidateConsentDto,
+  ) {
+    return this.recruitmentService.recordCandidateConsent({
+      ...dto,
+      candidateId,
+    });
   }
 
   @Patch('applications/:id/status')
