@@ -17,6 +17,8 @@ import { PublishJobRequisitionDto } from './dto/publish-job-requisition.dto';
 import { CareersPageJobPreviewDto } from './dto/careers-page-job-preview.dto';
 import { CandidateApplicationStatusDto } from './dto/candidate-application-status.dto';
 import { ApplicationStatusHistoryDto } from './dto/application-status-history.dto';
+import { SendRejectionNotificationDto } from './dto/send-rejection-notification.dto';
+import { RejectionNotificationTemplateDto } from './dto/rejection-notification-template.dto';
 
 @Controller('recruitment')
 export class RecruitmentController {
@@ -104,6 +106,14 @@ export class RecruitmentController {
     return this.recruitmentService.updateApplicationStage(id, dto);
   }
 
+  @Post('applications/:id/reject')
+  rejectApplication(
+    @Param('id') id: string,
+    @Body() dto: SendRejectionNotificationDto,
+  ) {
+    return this.recruitmentService.rejectApplication(id, dto);
+  }
+
   @Get('applications/:id/stage-history')
   getStageHistory(@Param('id') id: string) {
     return this.recruitmentService.getApplicationStageHistory(id);
@@ -128,6 +138,11 @@ export class RecruitmentController {
     @Param('id') id: string,
   ): Promise<ApplicationStatusHistoryDto[]> {
     return this.recruitmentService.getApplicationStatusTimeline(id);
+  }
+
+  @Get('communication-templates/rejection')
+  getRejectionTemplates(): Promise<RejectionNotificationTemplateDto[]> {
+    return this.recruitmentService.getRejectionNotificationTemplates();
   }
 
   // Interviews

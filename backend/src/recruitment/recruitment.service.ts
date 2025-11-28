@@ -23,6 +23,8 @@ import { CareersPageJobPreviewDto } from './dto/careers-page-job-preview.dto';
 import { PublishJobRequisitionDto } from './dto/publish-job-requisition.dto';
 import { CandidateApplicationStatusDto } from './dto/candidate-application-status.dto';
 import { ApplicationStatusHistoryDto } from './dto/application-status-history.dto';
+import { SendRejectionNotificationDto } from './dto/send-rejection-notification.dto';
+import { RejectionNotificationTemplateDto } from './dto/rejection-notification-template.dto';
 import { JobTemplate, JobTemplateDocument } from './models/job-template.schema';
 import {
   JobRequisition,
@@ -374,6 +376,14 @@ export class RecruitmentService {
     await this.applicationHistoryModel.create(historyEntry);
     const updated = await application.save();
 
+    if (dto.status === ApplicationStatus.REJECTED) {
+      await this.sendRejectionNotification(updated, {
+        changedBy: dto.changedBy,
+        rejectionReason: 'Application status set to rejected',
+        templateKey: undefined,
+      });
+    }
+
     await this.notifyCandidateOnStatusChange(updated, {
       newStage: dto.currentStage,
       newStatus: dto.status,
@@ -416,6 +426,47 @@ export class RecruitmentService {
     await this.notifyCandidateOnStatusChange(updated, { newStage: dto.stage });
 
     // TODO[SCHEMA]: Application progress percentage is not stored in schema; cannot persist progress value.
+    return updated;
+  }
+
+  async rejectApplication(
+    applicationId: string,
+    dto: SendRejectionNotificationDto,
+  ): Promise<Application> {
+    const application = await this.applicationModel.findById(applicationId);
+    if (!application) {
+      throw new NotFoundException('Application not found');
+    }
+
+    if (application.status === ApplicationStatus.HIRED) {
+      // Requirement: REC-022. Prevent changing final hired applications.
+      throw new BadRequestException('Cannot reject an application already hired');
+    }
+
+    if (application.status === ApplicationStatus.REJECTED) {
+      // Requirement: REC-022. Avoid duplicate rejection notifications.
+      throw new BadRequestException('Application is already rejected');
+    }
+
+    const historyEntry: Partial<ApplicationStatusHistory> = {
+      applicationId: application._id,
+      oldStage: application.currentStage,
+      newStage: application.currentStage,
+      oldStatus: application.status,
+      newStatus: ApplicationStatus.REJECTED,
+      changedBy: new Types.ObjectId(dto.changedBy),
+    };
+
+    application.status = ApplicationStatus.REJECTED;
+
+    await this.applicationHistoryModel.create(historyEntry);
+    const updated = await application.save();
+
+    await this.sendRejectionNotification(updated, dto);
+    await this.notifyCandidateOnStatusChange(updated, {
+      newStatus: ApplicationStatus.REJECTED,
+    });
+
     return updated;
   }
 
@@ -523,6 +574,22 @@ export class RecruitmentService {
       changedBy: entry.changedBy.toString(),
       changedAt: (entry as any).createdAt,
     }));
+  }
+
+  getRejectionNotificationTemplates(): Promise<
+    RejectionNotificationTemplateDto[]
+  > {
+    const templates: RejectionNotificationTemplateDto[] = [
+      {
+        templateKey: 'default',
+        subject: 'Application Update: Thank you for applying',
+        body:
+          'Thank you for your interest. We appreciate the time you invested in applying. After review, we will not be moving forward at this time.',
+        // TODO[SCHEMA]: REC-022 / BR-37 suggest reusable rejection email templates, but schema has no dedicated template entity.
+      },
+    ];
+
+    return Promise.resolve(templates);
   }
 
   /**
@@ -647,13 +714,56 @@ export class RecruitmentService {
 
     const application = await this.applicationModel.findById(offer.applicationId);
     if (application) {
-      await this.notifyCandidateOnStatusChange(application, {
-        newStatus: application.status,
-        newStage: application.currentStage,
-      });
+      if (dto.applicantResponse === OfferResponseStatus.REJECTED) {
+        await this.rejectApplication(application.id, {
+          changedBy: offer.candidateId.toString(),
+          rejectionReason: 'Candidate declined the offer',
+          templateKey: dto.finalStatus,
+        });
+      } else {
+        await this.notifyCandidateOnStatusChange(application, {
+          newStatus: application.status,
+          newStage: application.currentStage,
+        });
+      }
     }
 
     return savedOffer;
+  }
+
+  private async sendRejectionNotification(
+    application: Application | ApplicationDocument,
+    dto: SendRejectionNotificationDto,
+  ): Promise<void> {
+    const requisition = await this.jobRequisitionModel
+      .findById((application as any).requisitionId)
+      .lean();
+    const template =
+      dto.templateKey && dto.templateKey !== 'default'
+        ? undefined
+        : {
+            subject: 'Application Update: Thank you for applying',
+            body:
+              'Thank you for your application. After careful consideration, we will not be moving forward at this time.',
+          };
+
+    const roleLabel = requisition?.requisitionId
+      ? ` for requisition ${requisition.requisitionId}`
+      : '';
+    const reasonText = dto.rejectionReason
+      ? ` Reason: ${dto.rejectionReason}.`
+      : '';
+
+    const message = `${template?.body ?? 'Your application has been declined.'}${roleLabel}.${reasonText}`;
+
+    // TODO[INTEGRATION]: Send rejection email to candidate using template.
+    // Requirement: REC-022, BR-36, BR-37.
+    // Depends on: External communication/notification service for email/SMS.
+    // TODO[INTEGRATION]: Persist communication log in NotificationLog / CommunicationLog linked to Application/Candidate.
+    // Requirement: REC-022, BR-37.
+
+    void template;
+    void message;
   }
 
   /**

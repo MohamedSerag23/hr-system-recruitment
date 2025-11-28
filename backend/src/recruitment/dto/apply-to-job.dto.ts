@@ -9,6 +9,7 @@ export class ApplyToJobDto {
 
   @IsMongoId()
   @IsOptional()
+  
   assignedHr?: string;
 
   @IsMongoId()
