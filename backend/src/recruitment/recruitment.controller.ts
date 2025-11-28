@@ -15,6 +15,8 @@ import { JobRequisitionFiltersDto } from './dto/job-requisition-filters.dto';
 import { UpdateJobRequisitionDto } from './dto/update-job-requisition.dto';
 import { PublishJobRequisitionDto } from './dto/publish-job-requisition.dto';
 import { CareersPageJobPreviewDto } from './dto/careers-page-job-preview.dto';
+import { CandidateApplicationStatusDto } from './dto/candidate-application-status.dto';
+import { ApplicationStatusHistoryDto } from './dto/application-status-history.dto';
 
 @Controller('recruitment')
 export class RecruitmentController {
@@ -110,6 +112,22 @@ export class RecruitmentController {
   @Get('applications/:id')
   getApplication(@Param('id') id: string) {
     return this.recruitmentService.getApplication(id);
+  }
+
+  @Get('candidates/:candidateId/applications')
+  getCandidateApplications(
+    @Param('candidateId') candidateId: string,
+  ): Promise<CandidateApplicationStatusDto[]> {
+    return this.recruitmentService.getCandidateApplicationsWithStatus(
+      candidateId,
+    );
+  }
+
+  @Get('applications/:id/status-timeline')
+  getApplicationStatusTimeline(
+    @Param('id') id: string,
+  ): Promise<ApplicationStatusHistoryDto[]> {
+    return this.recruitmentService.getApplicationStatusTimeline(id);
   }
 
   // Interviews

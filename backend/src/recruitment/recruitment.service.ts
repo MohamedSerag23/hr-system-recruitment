@@ -21,6 +21,8 @@ import { JobTemplateFiltersDto } from './dto/job-template-filters.dto';
 import { JobRequisitionFiltersDto } from './dto/job-requisition-filters.dto';
 import { CareersPageJobPreviewDto } from './dto/careers-page-job-preview.dto';
 import { PublishJobRequisitionDto } from './dto/publish-job-requisition.dto';
+import { CandidateApplicationStatusDto } from './dto/candidate-application-status.dto';
+import { ApplicationStatusHistoryDto } from './dto/application-status-history.dto';
 import { JobTemplate, JobTemplateDocument } from './models/job-template.schema';
 import {
   JobRequisition,
@@ -334,6 +336,11 @@ export class RecruitmentService {
     // TODO[INTEGRATION]: Expose talent pool search/filter capabilities over applications and candidates.
     // Requirement: REC-007, BR-12.
 
+    await this.notifyCandidateOnStatusChange(application, {
+      newStage: application.currentStage,
+      newStatus: application.status,
+    });
+
     return application;
   }
 
@@ -365,7 +372,14 @@ export class RecruitmentService {
     if (dto.status) application.status = dto.status;
 
     await this.applicationHistoryModel.create(historyEntry);
-    return application.save();
+    const updated = await application.save();
+
+    await this.notifyCandidateOnStatusChange(updated, {
+      newStage: dto.currentStage,
+      newStatus: dto.status,
+    });
+
+    return updated;
   }
 
   async updateApplicationStage(
@@ -399,6 +413,8 @@ export class RecruitmentService {
     await this.applicationHistoryModel.create(historyEntry);
     const updated = await application.save();
 
+    await this.notifyCandidateOnStatusChange(updated, { newStage: dto.stage });
+
     // TODO[SCHEMA]: Application progress percentage is not stored in schema; cannot persist progress value.
     return updated;
   }
@@ -421,6 +437,92 @@ export class RecruitmentService {
       throw new NotFoundException('Application not found');
     }
     return application;
+  }
+
+  /**
+   * Candidate-facing status views
+   */
+  async getCandidateApplicationsWithStatus(
+    candidateId: string,
+  ): Promise<CandidateApplicationStatusDto[]> {
+    const candidateObjectId = new Types.ObjectId(candidateId);
+    const applications = await this.applicationModel
+      .find({ candidateId: candidateObjectId })
+      .lean();
+
+    if (!applications.length) {
+      return [];
+    }
+
+    const requisitionIds = Array.from(
+      new Set(applications.map((app) => app.requisitionId.toString())),
+    ).map((id) => new Types.ObjectId(id));
+
+    const requisitions = await this.jobRequisitionModel
+      .find({ _id: { $in: requisitionIds } })
+      .lean();
+    const requisitionMap = new Map(
+      requisitions.map((req) => [req._id.toString(), req]),
+    );
+
+    const templateIds = Array.from(
+      new Set(
+        requisitions
+          .map((req) => req.templateId?.toString())
+          .filter(Boolean) as string[],
+      ),
+    ).map((id) => new Types.ObjectId(id));
+
+    const templates = templateIds.length
+      ? await this.jobTemplateModel.find({ _id: { $in: templateIds } }).lean()
+      : [];
+    const templateMap = new Map(templates.map((tpl) => [tpl._id.toString(), tpl]));
+
+    return applications.map((application) => {
+      const requisition = requisitionMap.get(
+        application.requisitionId.toString(),
+      );
+      const template = requisition?.templateId
+        ? templateMap.get(requisition.templateId.toString())
+        : undefined;
+
+      return {
+        applicationId: application._id.toString(),
+        requisitionId: application.requisitionId.toString(),
+        jobTitle: template?.title,
+        location: requisition?.location,
+        status: application.status,
+        stage: application.currentStage,
+        lastUpdated:
+          (application as any).updatedAt || (application as any).createdAt,
+        // TODO[INTEGRATION]: Enrich candidate applications with job title from JobRequisition/JobTemplate.
+        // Requirement: REC-017, BR-27.
+      } as CandidateApplicationStatusDto;
+    });
+  }
+
+  async getApplicationStatusTimeline(
+    applicationId: string,
+  ): Promise<ApplicationStatusHistoryDto[]> {
+    const application = await this.applicationModel.findById(applicationId).lean();
+    if (!application) {
+      throw new NotFoundException('Application not found');
+    }
+
+    const history = await this.applicationHistoryModel
+      .find({ applicationId: new Types.ObjectId(applicationId) })
+      .sort({ createdAt: 1 })
+      .lean();
+
+    return history.map((entry) => ({
+      applicationId: entry.applicationId.toString(),
+      oldStage: entry.oldStage,
+      newStage: entry.newStage,
+      oldStatus: entry.oldStatus,
+      newStatus: entry.newStatus,
+      changedBy: entry.changedBy.toString(),
+      changedAt: (entry as any).createdAt,
+    }));
   }
 
   /**
@@ -541,6 +643,49 @@ export class RecruitmentService {
       offer.finalStatus = OfferFinalStatus.REJECTED;
     }
 
-    return offer.save();
+    const savedOffer = await offer.save();
+
+    const application = await this.applicationModel.findById(offer.applicationId);
+    if (application) {
+      await this.notifyCandidateOnStatusChange(application, {
+        newStatus: application.status,
+        newStage: application.currentStage,
+      });
+    }
+
+    return savedOffer;
+  }
+
+  /**
+   * This helper surfaces status/stage changes to the Candidate Self-Service Portal via
+   * downstream notification channels (email/SMS/push) once integrated.
+   * Requirement: REC-017, BR-27, BR-36.
+   */
+  private async notifyCandidateOnStatusChange(
+    application: Application | ApplicationDocument,
+    payload: { newStatus?: ApplicationStatus; newStage?: ApplicationStage },
+  ): Promise<void> {
+    const requisitionId = (application as any).requisitionId?.toString?.();
+    const messageParts: string[] = [];
+    if (payload.newStage) {
+      messageParts.push(`stage ${payload.newStage}`);
+    }
+    if (payload.newStatus) {
+      messageParts.push(`status ${payload.newStatus}`);
+    }
+    const description = messageParts.length
+      ? messageParts.join(' and ')
+      : 'an updated state';
+
+    const message = `Your application${
+      requisitionId ? ` for requisition ${requisitionId}` : ''
+    } is now in ${description}.`;
+
+    // TODO[INTEGRATION]: Send email / in-app notification to the candidate when application status/stage changes.
+    // Requirement: REC-017, BR-27, BR-36.
+    // Depends on: Notification/Communication module (email/SMS/push), Candidate Self-Service Portal.
+    // TODO[INTEGRATION]: Real-time delivery (WebSocket/SSE) for live status visualization is out of scope here.
+
+    void message; // placeholder to avoid unused variable linting until integration is wired.
   }
 }
