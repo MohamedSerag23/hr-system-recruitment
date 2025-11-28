@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -291,13 +292,49 @@ export class RecruitmentService {
       throw new NotFoundException('Job requisition not found');
     }
 
-    return this.applicationModel.create({
-      candidateId: new Types.ObjectId(dto.candidateId),
-      requisitionId: new Types.ObjectId(dto.requisitionId),
+    if (requisition.publishStatus !== RequisitionPublishStatus.PUBLISHED) {
+      // TODO[SCHEMA]: REC-007 / BR-12 ideally enforces apply-only-on-published requisitions; schema only provides publishStatus string.
+      throw new BadRequestException('Job requisition is not open for applications');
+    }
+
+    // TODO[INTEGRATION]: Validate candidate existence against Candidate/Employee Profile subsystem.
+    // Requirement: REC-007, BR-12
+    // Depends on: Candidate profile service to confirm applicant identity and details.
+
+    const candidateObjectId = new Types.ObjectId(dto.candidateId);
+    const requisitionObjectId = new Types.ObjectId(dto.requisitionId);
+
+    const duplicateApplication = await this.applicationModel
+      .findOne({ candidateId: candidateObjectId, requisitionId: requisitionObjectId })
+      .lean();
+    if (duplicateApplication) {
+      throw new ConflictException('Application already exists for this candidate and requisition');
+    }
+
+    // TODO[SCHEMA]: BR-12 requires associating resume/CV with applications, but Application schema has no resume field.
+    // Ignoring dto.resumeDocumentId for persistence until schema support exists.
+
+    const application = await this.applicationModel.create({
+      candidateId: candidateObjectId,
+      requisitionId: requisitionObjectId,
       assignedHr: dto.assignedHr ? new Types.ObjectId(dto.assignedHr) : undefined,
       currentStage: ApplicationStage.SCREENING,
       status: ApplicationStatus.SUBMITTED,
     });
+
+    await this.applicationHistoryModel.create({
+      applicationId: application._id,
+      oldStage: undefined,
+      newStage: ApplicationStage.SCREENING,
+      oldStatus: undefined,
+      newStatus: ApplicationStatus.SUBMITTED,
+      changedBy: candidateObjectId,
+    });
+
+    // TODO[INTEGRATION]: Expose talent pool search/filter capabilities over applications and candidates.
+    // Requirement: REC-007, BR-12.
+
+    return application;
   }
 
   async updateApplicationStatus(
