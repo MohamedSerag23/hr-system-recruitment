@@ -15,6 +15,7 @@ import { OrganizationStructureModule } from './organization-structure/organizati
 import { PerformanceModule } from './performance/performance.module';
 import { PayrollConfigurationModule } from './payroll-configuration/payroll-configuration.module';
 import { PayrollExecutionModule } from './payroll-execution/payroll-execution.module';
+import { OnboardingModule } from './onboarding/onboarding.module';
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { PayrollExecutionModule } from './payroll-execution/payroll-execution.mo
     EmployeeProfileModule,
     OrganizationStructureModule,
     PerformanceModule,
+    OnboardingModule,
   ],
   controllers: [AppController],
   providers: [AppService],
