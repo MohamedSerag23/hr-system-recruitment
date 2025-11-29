@@ -59,6 +59,7 @@ import { OfferFinalStatus } from './enums/offer-final-status.enum';
 import { OfferResponseStatus } from './enums/offer-response-status.enum';
 import { ApprovalStatus } from './enums/approval-status.enum';
 import { RequisitionPublishStatus } from './dto/update-requisition-status.dto';
+import { OnboardingService } from '../onboarding/onboarding.service';
 
 @Injectable()
 export class RecruitmentService {
@@ -77,6 +78,7 @@ export class RecruitmentService {
     private readonly assessmentResultModel: Model<AssessmentResultDocument>,
     @InjectModel(Offer.name)
     private readonly offerModel: Model<OfferDocument>,
+    private readonly onboardingService: OnboardingService,
   ) {}
 
   /**
@@ -1003,25 +1005,15 @@ export class RecruitmentService {
   private async triggerOnboardingForAcceptedOffer(
     offer: Offer | OfferDocument,
   ): Promise<void> {
-    const application = await this.applicationModel
-      .findById((offer as any).applicationId)
-      .lean();
-    const requisition = application
-      ? await this.jobRequisitionModel
-          .findById((application as any).requisitionId)
-          .lean()
-      : null;
-
-    const onboardingPayload = {
+    await this.onboardingService.startOnboardingForAcceptedOffer({
       candidateId: (offer as any).candidateId?.toString?.(),
       applicationId: (offer as any).applicationId?.toString?.(),
-      jobRequisitionId: requisition?._id?.toString?.(),
-      proposedStartDate: (offer as any).deadline,
-    };
+      offerId: (offer as any)._id?.toString?.(),
+      startDate: (offer as any).deadline,
+    });
 
-    // TODO[INTEGRATION]: Call Onboarding module to create pre-boarding tasks (contract signing, document upload, forms, etc.).
+    // TODO[INTEGRATION]: Extend onboarding trigger with job/department context once schemas expose them.
     // Requirement: REC-029, BR-26(c).
-    void onboardingPayload;
   }
 
   /**
