@@ -2,6 +2,8 @@ import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common
 import { AccessRevocationDto } from './dto/access-revocation.dto';
 import { ClearanceChecklistTemplateDto } from './dto/clearance-checklist-template.dto';
 import { ClearanceInstanceDto } from './dto/clearance-instance.dto';
+import { ExitSettlementNotificationDto } from './dto/exit-settlement-notification.dto';
+import { ExitSettlementPreviewDto } from './dto/exit-settlement-preview.dto';
 import { InitiateTerminationReviewDto } from './dto/initiate-termination-review.dto';
 import { TerminationReviewDetailDto } from './dto/termination-review-detail.dto';
 import { TerminationReviewSummaryDto } from './dto/termination-review-summary.dto';
@@ -93,5 +95,21 @@ export class OffboardingController {
       dto.terminationEffectiveDate,
       dto.reasons,
     );
+  }
+
+  // OFF-013 – preview exit settlement payload before notifying Payroll.
+  @Get('settlements/:employeeId/preview')
+  getExitSettlementPreview(
+    @Param('employeeId') employeeId: string,
+  ): Promise<ExitSettlementPreviewDto> {
+    return this.offboardingService.buildExitSettlementPreview(employeeId);
+  }
+
+  // OFF-013 – trigger Payroll notification for exit settlement and benefits termination.
+  @Post('settlements/:employeeId/notify-payroll')
+  notifyPayrollForSettlement(
+    @Param('employeeId') employeeId: string,
+  ): Promise<ExitSettlementNotificationDto> {
+    return this.offboardingService.sendExitSettlementNotification(employeeId);
   }
 }

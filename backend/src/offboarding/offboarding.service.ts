@@ -16,6 +16,8 @@ import { AccessRevocationDto } from './dto/access-revocation.dto';
 import { ClearanceChecklistTemplateDto } from './dto/clearance-checklist-template.dto';
 import { ClearanceInstanceDto } from './dto/clearance-instance.dto';
 import { ClearanceItemDto } from './dto/clearance-item.dto';
+import { ExitSettlementNotificationDto } from './dto/exit-settlement-notification.dto';
+import { ExitSettlementPreviewDto } from './dto/exit-settlement-preview.dto';
 import { InitiateTerminationReviewDto } from './dto/initiate-termination-review.dto';
 import { TerminationReviewDetailDto } from './dto/termination-review-detail.dto';
 import { TerminationReviewSummaryDto } from './dto/termination-review-summary.dto';
@@ -315,6 +317,13 @@ export class OffboardingService {
 
     if (dto.overallStatus === 'CLEARED' && termination?.terminationDate) {
       // TODO[INTEGRATION]: Notify Payroll for final settlement once clearance is cleared (OFF-010, BR-13b/c, BR-14).
+      if (termination.employeeId) {
+        await this.sendExitSettlementNotification(
+          termination.employeeId.toString(),
+        );
+      } else {
+        // TODO[SCHEMA]: OFF-013 expects employeeId to build settlement payload; existing termination record missing employeeId.
+      }
       await this.revokeSystemAccess(
         termination.employeeId?.toString?.() ?? '',
         termination.terminationDate,
@@ -355,6 +364,56 @@ export class OffboardingService {
     return this.mapChecklistToDto(checklist, termination?.employeeId?.toString?.());
   }
 
+  async buildExitSettlementPreview(
+    employeeId: string,
+  ): Promise<ExitSettlementPreviewDto> {
+    const termination = await this.terminationRequestModel
+      .findOne({ employeeId: new Types.ObjectId(employeeId) })
+      .sort({ createdAt: -1 });
+
+    const terminationDate = termination?.terminationDate ?? new Date();
+
+    // TODO[INTEGRATION]: Fetch remaining leave balance for employee from Leaves module.
+    // Requirement: OFF-013, BR-9 (unused annual leave encashment).
+    // TODO[INTEGRATION]: Fetch active benefits plans from Employee Profile module to determine termination dates.
+    const preview: ExitSettlementPreviewDto = {
+      employeeId,
+      terminationEffectiveDate: terminationDate,
+      noticeEndDate: undefined,
+      remainingLeaveDays: undefined,
+      estimatedLeaveEncashmentAmount: undefined,
+      benefitsToTerminate: undefined,
+    };
+
+    if (!termination?.terminationDate) {
+      // TODO[SCHEMA]: OFF-013 would benefit from explicit terminationEffectiveDate on termination records.
+    }
+
+    return preview;
+  }
+
+  async sendExitSettlementNotification(
+    employeeId: string,
+  ): Promise<ExitSettlementNotificationDto> {
+    const preview = await this.buildExitSettlementPreview(employeeId);
+
+    const payload: ExitSettlementNotificationDto = {
+      employeeId,
+      terminationEffectiveDate: preview.terminationEffectiveDate,
+      noticeEndDate: preview.noticeEndDate,
+      remainingLeaveDays: preview.remainingLeaveDays,
+      benefitsPlanIds: undefined,
+      remarks:
+        'OFF-013 – trigger Payroll for final settlement, leave encashment, and benefits termination.',
+    };
+
+    // TODO[INTEGRATION]: Send ExitSettlementNotificationDto to Payroll Module (PY) for final pay calculation and benefits termination.
+    // Requirements: OFF-013, BR-9, BR-11.
+    // TODO[SCHEMA]: OFF-013 would benefit from settlement notification audit log.
+
+    return payload;
+  }
+
   async revokeSystemAccess(
     employeeId: string,
     effectiveDate: Date,
@@ -367,5 +426,6 @@ export class OffboardingService {
     };
     // TODO[INTEGRATION]: Send AccessRevocationDto to IT/Access systems to revoke SSO, email, and system accounts.
     // Requirement: OFF-007, BR-3(c), BR-19.
+ 
   }
 }
