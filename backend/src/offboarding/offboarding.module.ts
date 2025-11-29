@@ -4,6 +4,10 @@ import {
   TerminationRequest,
   TerminationRequestSchema,
 } from '../recruitment/models/termination-request.schema';
+import {
+  ClearanceChecklist,
+  ClearanceChecklistSchema,
+} from '../recruitment/models/clearance-checklist.schema';
 import { OffboardingController } from './offboarding.controller';
 import { OffboardingService } from './offboarding.service';
 
@@ -11,6 +15,7 @@ import { OffboardingService } from './offboarding.service';
   imports: [
     MongooseModule.forFeature([
       { name: TerminationRequest.name, schema: TerminationRequestSchema },
+      { name: ClearanceChecklist.name, schema: ClearanceChecklistSchema },
     ]),
   ],
   controllers: [OffboardingController],
