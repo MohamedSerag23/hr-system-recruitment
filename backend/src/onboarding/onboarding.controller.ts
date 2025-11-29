@@ -3,6 +3,7 @@ import { OnboardingService } from './onboarding.service';
 import { CreateOnboardingChecklistDto } from './dto/create-onboarding-checklist.dto';
 import { StartOnboardingDto } from './dto/start-onboarding.dto';
 import { UploadOnboardingDocumentDto } from './dto/upload-onboarding-document.dto';
+import { OnboardingDocumentDto } from './dto/onboarding-document.dto';
 
 @Controller('onboarding')
 export class OnboardingController {
@@ -21,14 +22,38 @@ export class OnboardingController {
   }
 
   @Post(':onboardingId/documents')
+  // ONB-007, BR-7 – document upload for compliance prior to first working day.
   async uploadDocument(
     @Param('onboardingId') onboardingId: string,
     @Body() dto: UploadOnboardingDocumentDto,
-  ) {
+  ): Promise<OnboardingDocumentDto> {
     return this.onboardingService.uploadOnboardingDocument({
       ...dto,
       onboardingId,
     });
+  }
+
+  @Get(':onboardingId/documents')
+  async getOnboardingDocuments(
+    @Param('onboardingId') onboardingId: string,
+  ): Promise<OnboardingDocumentDto[]> {
+    return this.onboardingService.getOnboardingDocuments(onboardingId);
+  }
+
+  @Get('candidates/:candidateId/documents')
+  async getCandidateDocuments(
+    @Param('candidateId') candidateId: string,
+  ): Promise<OnboardingDocumentDto[]> {
+    return this.onboardingService.getCandidateDocuments(candidateId);
+  }
+
+  @Patch('documents/:documentId/verify')
+  // BR-7 – HR verification hook for uploaded documents.
+  async verifyDocument(
+    @Param('documentId') documentId: string,
+    @Body('hrUserId') hrUserId: string,
+  ): Promise<OnboardingDocumentDto> {
+    return this.onboardingService.verifyOnboardingDocument(documentId, hrUserId);
   }
 
   @Get('candidates/:candidateId/tracker')

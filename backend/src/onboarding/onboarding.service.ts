@@ -10,6 +10,7 @@ import { StartOnboardingDto } from './dto/start-onboarding.dto';
 import { UploadOnboardingDocumentDto } from './dto/upload-onboarding-document.dto';
 import { OnboardingTaskDto } from './dto/onboarding-task.dto';
 import { OnboardingTrackerDto } from './dto/onboarding-tracker.dto';
+import { OnboardingDocumentDto } from './dto/onboarding-document.dto';
 import { Onboarding, OnboardingDocument } from '../recruitment/models/onboarding.schema';
 import { Document, DocumentDocument } from '../recruitment/models/document.schema';
 import { OnboardingTaskStatus } from '../recruitment/enums/onboarding-task-status.enum';
@@ -70,7 +71,7 @@ export class OnboardingService {
 
   async uploadOnboardingDocument(
     dto: UploadOnboardingDocumentDto,
-  ): Promise<Document> {
+  ): Promise<OnboardingDocumentDto> {
     const documentTypeValues = Object.values(DocumentType);
     const providedType = documentTypeValues.includes(dto.documentType as DocumentType)
       ? (dto.documentType as DocumentType)
@@ -83,10 +84,107 @@ export class OnboardingService {
       uploadedAt: new Date(),
     });
 
-    // TODO[INTEGRATION]: Link uploaded document to onboarding instance/tasks when schema supports it.
+    if (dto.onboardingId) {
+      const onboarding = await this.onboardingModel.findById(dto.onboardingId);
+      if (!onboarding) {
+        throw new NotFoundException('Onboarding instance not found for document upload');
+      }
+
+      const targetTask = onboarding.tasks?.find((task: any) => !task.documentId);
+      if (targetTask) {
+        targetTask.documentId = createdDoc._id;
+        if (dto.notes) {
+          targetTask.notes = dto.notes;
+        }
+      } else {
+        onboarding.tasks = onboarding.tasks || [];
+        onboarding.tasks.push({
+          name: `${providedType} document upload`,
+          department: 'HR',
+          status: OnboardingTaskStatus.PENDING,
+          documentId: createdDoc._id,
+          notes: dto.notes,
+        });
+      }
+
+      onboarding.markModified('tasks');
+      await onboarding.save();
+    }
+
+    // Requirement: ONB-007, BR-7 – registering new hire documents for compliance (ID, contracts, certifications).
+    // TODO[SCHEMA]: ONB-007 needs explicit verification metadata (verifiedBy/verifiedAt) on documents or tasks.
     // Requirement: ONB-002, ONB-004.
 
-    return createdDoc;
+    return this.mapDocumentToDto(createdDoc);
+  }
+
+  async getOnboardingDocuments(
+    onboardingId: string,
+  ): Promise<OnboardingDocumentDto[]> {
+    const onboarding = await this.onboardingModel.findById(onboardingId);
+    if (!onboarding) {
+      throw new NotFoundException('Onboarding instance not found');
+    }
+
+    const docIds = (onboarding.tasks || [])
+      .map((task: any) => task.documentId)
+      .filter((id: any) => !!id);
+
+    if (docIds.length === 0) {
+      return [];
+    }
+
+    const documents = await this.documentModel
+      .find({ _id: { $in: docIds } })
+      .lean();
+
+    return documents.map((doc) => this.mapDocumentToDto(doc));
+  }
+
+  async getCandidateDocuments(candidateId: string): Promise<OnboardingDocumentDto[]> {
+    const documents = await this.documentModel
+      .find({ ownerId: new Types.ObjectId(candidateId) })
+      .lean();
+
+    return documents.map((doc) => this.mapDocumentToDto(doc));
+  }
+
+  async verifyOnboardingDocument(
+    documentId: string,
+    hrUserId: string,
+  ): Promise<OnboardingDocumentDto> {
+    const document = await this.documentModel.findById(documentId);
+    if (!document) {
+      throw new NotFoundException('Document not found for verification');
+    }
+
+    const onboardingList = await this.onboardingModel.find({
+      'tasks.documentId': document._id,
+    });
+
+    for (const onboarding of onboardingList) {
+      onboarding.tasks = (onboarding.tasks || []).map((task: any) => {
+        if (task.documentId?.toString?.() === documentId) {
+          task.status = OnboardingTaskStatus.COMPLETED;
+          task.completedAt = new Date();
+        }
+        return task;
+      });
+
+      onboarding.markModified('tasks');
+      await onboarding.save();
+
+      await this.maybeTriggerEmployeeProfileCreation(
+        document.ownerId?.toString?.(),
+        onboarding._id?.toString?.(),
+      );
+    }
+
+    // TODO[SCHEMA]: BR-7 requires tracking who verified and when; current Document/Onboarding schemas lack verification fields.
+    // TODO[COMPLIANCE]: Capture verification audit trail for GDPR/labor-law compliance.
+    void hrUserId;
+
+    return this.mapDocumentToDto(document);
   }
 
   async getOnboardingTrackerForCandidate(
@@ -169,6 +267,30 @@ export class OnboardingService {
       candidateId: candidateId ?? onboarding.employeeId?.toString?.(),
       tasks,
     };
+  }
+
+  private mapDocumentToDto(
+    doc: Document & { _id?: Types.ObjectId | string },
+  ): OnboardingDocumentDto {
+    return {
+      id: doc._id?.toString?.() ?? '',
+      documentType: doc.type,
+      fileUrl: doc.filePath,
+      uploadedAt: doc.uploadedAt ?? (doc as any).createdAt,
+      // TODO[SCHEMA]: BR-7 would benefit from explicit verified flag and verifier metadata.
+      verified: undefined,
+    };
+  }
+
+  private async maybeTriggerEmployeeProfileCreation(
+    candidateId?: string,
+    onboardingId?: string,
+  ): Promise<void> {
+    // TODO[INTEGRATION]: Once required onboarding documents are verified, integrate with Employee Profile module
+    // to create/complete the employee profile and attach verified documents.
+    // Requirement: ONB-002, ONB-007, BR-7, BR-17.
+    void candidateId;
+    void onboardingId;
   }
 
   private async notifyOnboardingTaskAssigned(
