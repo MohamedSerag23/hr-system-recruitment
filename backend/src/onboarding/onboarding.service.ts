@@ -16,6 +16,8 @@ import { Onboarding, OnboardingDocument } from '../recruitment/models/onboarding
 import { Document, DocumentDocument } from '../recruitment/models/document.schema';
 import { OnboardingTaskStatus } from '../recruitment/enums/onboarding-task-status.enum';
 import { DocumentType } from '../recruitment/enums/document-type.enum';
+import { PayrollInitiationDto } from './dto/payroll-initiation.dto';
+import { SigningBonusTriggerDto } from './dto/signing-bonus-trigger.dto';
 
 @Injectable()
 export class OnboardingService {
@@ -68,6 +70,8 @@ export class OnboardingService {
     }
 
     await this.createProvisioningTasks(onboarding._id.toString());
+    await this.triggerPayrollInitiation(onboarding._id.toString());
+    await this.triggerSigningBonusProcessing(onboarding._id.toString());
 
     const persisted = await this.onboardingModel.findById(onboarding._id);
     if (!persisted) {
@@ -408,6 +412,87 @@ export class OnboardingService {
     await onboarding.save();
 
     // TODO[INTEGRATION]: Connect with Offboarding/IT systems to schedule actual access revocation (ONB-013, BR-20).
+  }
+
+  async triggerPayrollInitiation(onboardingId: string): Promise<void> {
+    const onboarding = await this.onboardingModel.findById(onboardingId);
+    if (!onboarding) {
+      throw new NotFoundException('Onboarding instance not found for payroll initiation');
+    }
+
+    const payrollPayload: PayrollInitiationDto = {
+      onboardingId: onboarding._id.toString(),
+      candidateId: onboarding.employeeId?.toString?.() ?? '',
+      contractSigningDate:
+        (onboarding as any).contractSigningDate ||
+        (onboarding as any).createdAt ||
+        new Date(),
+      // TODO[SCHEMA]: Contract signing date and payroll cycle are not modeled; using createdAt as fallback for ONB-018 / REQ-PY-23.
+      effectiveStartDate: undefined,
+      payrollCycle: undefined,
+    };
+
+    onboarding.tasks = onboarding.tasks || [];
+    const hasPayrollTask = onboarding.tasks.some(
+      (task: any) => task.name?.toLowerCase?.().includes('payroll'),
+    );
+    if (!hasPayrollTask) {
+      onboarding.tasks.push({
+        name: 'Review payroll & benefits setup',
+        department: 'HR',
+        status: OnboardingTaskStatus.PENDING,
+        notes: 'Auto-generated task for payroll initiation per ONB-018 / BR-9(a).',
+      });
+      onboarding.markModified('tasks');
+      await onboarding.save();
+      await this.notifyOnboardingTaskAssigned(
+        onboarding.tasks[onboarding.tasks.length - 1],
+        onboarding.employeeId?.toString?.() ?? '',
+      );
+    }
+
+    // TODO[INTEGRATION]: Send PayrollInitiationDto to Payroll Module (PY) to initiate new hire payroll.
+    // Requirement: ONB-018, BR-9(a), REQ-PY-23.
+    void payrollPayload;
+  }
+
+  async triggerSigningBonusProcessing(onboardingId: string): Promise<void> {
+    const onboarding = await this.onboardingModel.findById(onboardingId);
+    if (!onboarding) {
+      throw new NotFoundException('Onboarding instance not found for signing bonus processing');
+    }
+
+    const signingBonusPayload: SigningBonusTriggerDto = {
+      onboardingId: onboarding._id.toString(),
+      candidateId: onboarding.employeeId?.toString?.() ?? '',
+      contractId: undefined,
+      signingBonusAmount: undefined,
+      currency: undefined,
+      // TODO[SCHEMA]: Contract ID and signing bonus details are not modeled; provide skeleton payload for ONB-019 / REQ-PY-27.
+    };
+
+    onboarding.tasks = onboarding.tasks || [];
+    const hasSigningBonusTask = onboarding.tasks.some((task: any) =>
+      task.name?.toLowerCase?.().includes('signing bonus'),
+    );
+    if (!hasSigningBonusTask) {
+      onboarding.tasks.push({
+        name: 'Process signing bonus (if applicable)',
+        department: 'HR',
+        status: OnboardingTaskStatus.PENDING,
+        notes: 'Auto-generated task for signing bonus coordination per ONB-019 / BR-9(a).',
+      });
+      onboarding.markModified('tasks');
+      await onboarding.save();
+      await this.notifyOnboardingTaskAssigned(
+        onboarding.tasks[onboarding.tasks.length - 1],
+        onboarding.employeeId?.toString?.() ?? '',
+      );
+    }
+
+    // TODO[INTEGRATION]: Send SigningBonusTriggerDto to Payroll Module (PY) for signing bonus processing.
+    // Requirement: ONB-019, BR-9(a), REQ-PY-27.
+    void signingBonusPayload;
   }
 
   private mapToTrackerDto(

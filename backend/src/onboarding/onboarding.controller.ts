@@ -111,6 +111,20 @@ export class OnboardingController {
     await this.onboardingService.reserveResources(onboardingId);
   }
 
+  @Post(':onboardingId/payroll/initiate')
+  // ONB-018 – manual trigger for payroll initiation integration
+  async triggerPayroll(@Param('onboardingId') onboardingId: string): Promise<void> {
+    await this.onboardingService.triggerPayrollInitiation(onboardingId);
+  }
+
+  @Post(':onboardingId/payroll/signing-bonus')
+  // ONB-019 – manual trigger for signing bonus processing
+  async triggerSigningBonus(
+    @Param('onboardingId') onboardingId: string,
+  ): Promise<void> {
+    await this.onboardingService.triggerSigningBonusProcessing(onboardingId);
+  }
+
   @Post(':onboardingId/schedule-access-revocation')
   // ONB-013 – schedule access revocation at exit
   async scheduleAccessRevocation(@Param('onboardingId') onboardingId: string): Promise<void> {
