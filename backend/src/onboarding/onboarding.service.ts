@@ -11,6 +11,7 @@ import { UploadOnboardingDocumentDto } from './dto/upload-onboarding-document.dt
 import { OnboardingTaskDto } from './dto/onboarding-task.dto';
 import { OnboardingTrackerDto } from './dto/onboarding-tracker.dto';
 import { OnboardingDocumentDto } from './dto/onboarding-document.dto';
+import { ProvisioningTaskDto } from './dto/provisioning-task.dto';
 import { Onboarding, OnboardingDocument } from '../recruitment/models/onboarding.schema';
 import { Document, DocumentDocument } from '../recruitment/models/document.schema';
 import { OnboardingTaskStatus } from '../recruitment/enums/onboarding-task-status.enum';
@@ -34,7 +35,7 @@ export class OnboardingService {
 
   async startOnboardingForAcceptedOffer(
     payload: StartOnboardingDto,
-  ): Promise<Onboarding> {
+  ): Promise<OnboardingDocument> {
     if (!payload.candidateId) {
       throw new BadRequestException('candidateId is required to start onboarding');
     }
@@ -66,7 +67,15 @@ export class OnboardingService {
       await this.notifyOnboardingTaskAssigned(task, payload.candidateId);
     }
 
-    return onboarding;
+    await this.createProvisioningTasks(onboarding._id.toString());
+
+    const persisted = await this.onboardingModel.findById(onboarding._id);
+    if (!persisted) {
+      throw new NotFoundException('Onboarding instance not found after creation');
+    }
+
+    return persisted;
+
   }
 
   async uploadOnboardingDocument(
@@ -246,6 +255,161 @@ export class OnboardingService {
     return saved.tasks[taskIndex];
   }
 
+  async createProvisioningTasks(
+    onboardingId: string,
+  ): Promise<ProvisioningTaskDto[]> {
+    const onboarding = await this.onboardingModel.findById(onboardingId);
+    if (!onboarding) {
+      throw new NotFoundException('Onboarding instance not found for provisioning');
+    }
+
+    onboarding.tasks = onboarding.tasks || [];
+
+    const provisioningTasks = [
+      {
+        name: 'Create corporate email',
+        department: 'IT',
+        status: OnboardingTaskStatus.PENDING,
+        notes: 'Auto-provision email/SSO accounts. Category: IT.',
+      },
+      {
+        name: 'Provision SSO accounts',
+        department: 'IT',
+        status: OnboardingTaskStatus.PENDING,
+        notes: 'Provision identity and access. Category: IT.',
+      },
+      {
+        name: 'Assign laptop/equipment',
+        department: 'IT',
+        status: OnboardingTaskStatus.PENDING,
+        notes: 'Hardware allocation. Category: IT.',
+      },
+      {
+        name: 'Assign desk/workspace',
+        department: 'Facilities',
+        status: OnboardingTaskStatus.PENDING,
+        notes: 'Workspace preparation. Category: FACILITIES.',
+      },
+      {
+        name: 'Prepare access card/badge',
+        department: 'Facilities',
+        status: OnboardingTaskStatus.PENDING,
+        notes: 'Access badge creation. Category: ACCESS.',
+      },
+    ];
+
+    // TODO[SCHEMA]: ONB-009/ONB-012 task categories and provisioning metadata are not first-class fields on tasks.
+
+    onboarding.tasks.push(...provisioningTasks);
+    onboarding.markModified('tasks');
+    const saved = await onboarding.save();
+
+    const appendedTasks = saved.tasks.slice(-provisioningTasks.length);
+    for (const task of appendedTasks) {
+      await this.notifyOnboardingTaskAssigned(task, onboarding.employeeId?.toString?.());
+    }
+
+    // TODO[INTEGRATION]: Notify IT/Facilities via Notification module about new provisioning tasks.
+
+    return appendedTasks.map((task, index) =>
+      this.mapProvisioningTaskToDto(task, provisioningTasks[index]?.department),
+    );
+  }
+
+  async provisionAccounts(onboardingId: string): Promise<void> {
+    const onboarding = await this.onboardingModel.findById(onboardingId);
+    if (!onboarding) {
+      throw new NotFoundException('Onboarding instance not found for provisioning accounts');
+    }
+
+    onboarding.tasks = (onboarding.tasks || []).map((task: any) => {
+      if (task.department?.toLowerCase?.() === 'it') {
+        task.status = OnboardingTaskStatus.IN_PROGRESS;
+        task.notes = `${task.notes ?? ''} Trigger IT account provisioning.`.trim();
+      }
+      return task;
+    });
+
+    onboarding.markModified('tasks');
+    await onboarding.save();
+
+    // TODO[INTEGRATION]: Connect with IT systems for email/SSO/laptop provisioning (ONB-009, ONB-013).
+    // TODO[INTEGRATION]: Notify IT/Admin via Notifications module.
+  }
+
+  async reserveResources(onboardingId: string): Promise<void> {
+    const onboarding = await this.onboardingModel.findById(onboardingId);
+    if (!onboarding) {
+      throw new NotFoundException('Onboarding instance not found for facilities provisioning');
+    }
+
+    onboarding.tasks = (onboarding.tasks || []).map((task: any) => {
+      if (task.department?.toLowerCase?.() === 'facilities') {
+        task.status = OnboardingTaskStatus.IN_PROGRESS;
+        task.notes = `${task.notes ?? ''} Trigger facilities allocation.`.trim();
+      }
+      return task;
+    });
+
+    onboarding.markModified('tasks');
+    await onboarding.save();
+
+    // TODO[INTEGRATION]: Connect with Facilities/Admin systems for desk/badge allocation (ONB-012).
+    // TODO[INTEGRATION]: Notify Facilities via Notifications module.
+  }
+
+  async cancelOnboarding(
+    onboardingId: string,
+    reason?: string,
+  ): Promise<Onboarding & { _id: Types.ObjectId | string }> {
+    const onboarding = await this.onboardingModel.findById(onboardingId);
+    if (!onboarding) {
+      throw new NotFoundException('Onboarding instance not found for cancellation');
+    }
+
+    onboarding.completed = true;
+    onboarding.completedAt = new Date();
+    onboarding.tasks = (onboarding.tasks || []).map((task: any) => {
+      if (task.status !== OnboardingTaskStatus.COMPLETED) {
+        task.status = OnboardingTaskStatus.COMPLETED;
+        task.notes = `${task.notes ?? ''} Cancelled onboarding task.`.trim();
+      }
+      return task;
+    });
+
+    // TODO[SCHEMA]: ONB-013 needs explicit cancellation/no-show status and reason storage on onboarding; current schema lacks these fields.
+    void reason;
+
+    onboarding.markModified('tasks');
+    const saved = await onboarding.save();
+
+    await this.scheduleAccessRevocation(onboardingId);
+
+    // TODO[INTEGRATION]: Inform IT/Facilities to revoke provisioning and cancel allocations. Requirement: ONB-013, BR-20.
+
+    return saved.toObject() as Onboarding & { _id: Types.ObjectId | string };
+  }
+
+  async scheduleAccessRevocation(onboardingId: string): Promise<void> {
+    const onboarding = await this.onboardingModel.findById(onboardingId);
+    if (!onboarding) {
+      throw new NotFoundException('Onboarding instance not found for access revocation scheduling');
+    }
+
+    onboarding.tasks = onboarding.tasks || [];
+    onboarding.tasks.push({
+      name: 'Schedule access revocation at exit',
+      department: 'IT',
+      status: OnboardingTaskStatus.PENDING,
+      notes:
+        'Plan account disablement and badge deactivation. Category: ACCESS/IT.',
+    });
+    onboarding.markModified('tasks');
+    await onboarding.save();
+
+    // TODO[INTEGRATION]: Connect with Offboarding/IT systems to schedule actual access revocation (ONB-013, BR-20).
+  }
+
   private mapToTrackerDto(
     onboarding: Onboarding & { _id: Types.ObjectId | string },
     candidateId?: string,
@@ -279,6 +443,29 @@ export class OnboardingService {
       uploadedAt: doc.uploadedAt ?? (doc as any).createdAt,
       // TODO[SCHEMA]: BR-7 would benefit from explicit verified flag and verifier metadata.
       verified: undefined,
+    };
+  }
+
+  private mapProvisioningTaskToDto(
+    task: any,
+    department?: string,
+  ): ProvisioningTaskDto {
+    const category = (department || task?.department || '').toString().toUpperCase();
+
+    return {
+      taskId: task._id?.toString?.() ?? '',
+      category:
+        category === 'IT'
+          ? 'IT'
+          : category === 'FACILITIES'
+          ? 'FACILITIES'
+          : 'ACCESS',
+      title: task.name,
+      description: task.notes,
+      dueDate: task.deadline,
+      status: task.status,
+      responsiblePartyId: task.department,
+      notes: task.notes,
     };
   }
 

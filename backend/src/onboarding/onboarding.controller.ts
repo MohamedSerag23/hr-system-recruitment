@@ -4,6 +4,9 @@ import { CreateOnboardingChecklistDto } from './dto/create-onboarding-checklist.
 import { StartOnboardingDto } from './dto/start-onboarding.dto';
 import { UploadOnboardingDocumentDto } from './dto/upload-onboarding-document.dto';
 import { OnboardingDocumentDto } from './dto/onboarding-document.dto';
+import { ProvisioningRequestDto } from './dto/provisioning-request.dto';
+import { ProvisioningTaskDto } from './dto/provisioning-task.dto';
+import { CancelOnboardingDto } from './dto/cancel-onboarding.dto';
 
 @Controller('onboarding')
 export class OnboardingController {
@@ -78,5 +81,48 @@ export class OnboardingController {
       taskId,
       actorId,
     );
+  }
+
+  @Post(':onboardingId/provisioning')
+  // ONB-009/ONB-012 – manual trigger for provisioning tasks.
+  async createProvisioning(
+    @Param('onboardingId') onboardingId: string,
+    @Body() dto: ProvisioningRequestDto,
+  ): Promise<ProvisioningTaskDto[]> {
+    const tasks = await this.onboardingService.createProvisioningTasks(onboardingId);
+    if (dto.taskType === 'IT') {
+      await this.onboardingService.provisionAccounts(onboardingId);
+    }
+    if (dto.taskType === 'FACILITIES' || dto.taskType === 'ACCESS') {
+      await this.onboardingService.reserveResources(onboardingId);
+    }
+    return tasks;
+  }
+
+  @Post(':onboardingId/provision-accounts')
+  // ONB-009 – trigger IT provisioning
+  async provisionAccounts(@Param('onboardingId') onboardingId: string): Promise<void> {
+    await this.onboardingService.provisionAccounts(onboardingId);
+  }
+
+  @Post(':onboardingId/reserve-resources')
+  // ONB-012 – trigger facilities provisioning
+  async reserveResources(@Param('onboardingId') onboardingId: string): Promise<void> {
+    await this.onboardingService.reserveResources(onboardingId);
+  }
+
+  @Post(':onboardingId/schedule-access-revocation')
+  // ONB-013 – schedule access revocation at exit
+  async scheduleAccessRevocation(@Param('onboardingId') onboardingId: string): Promise<void> {
+    await this.onboardingService.scheduleAccessRevocation(onboardingId);
+  }
+
+  @Patch(':onboardingId/cancel')
+  // ONB-013 – cancel onboarding for no-show scenarios
+  async cancelOnboarding(
+    @Param('onboardingId') onboardingId: string,
+    @Body() dto: CancelOnboardingDto,
+  ) {
+    return this.onboardingService.cancelOnboarding(onboardingId, dto.reason);
   }
 }
