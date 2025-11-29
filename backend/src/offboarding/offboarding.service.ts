@@ -1,12 +1,21 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { FilterQuery, Model, Types } from 'mongoose';
+import { ApprovalStatus } from '../recruitment/enums/approval-status.enum';
 import { TerminationInitiation } from '../recruitment/enums/termination-initiation.enum';
 import { TerminationStatus } from '../recruitment/enums/termination-status.enum';
 import {
   TerminationRequest,
   TerminationRequestDocument,
 } from '../recruitment/models/termination-request.schema';
+import {
+  ClearanceChecklist,
+  ClearanceChecklistDocument,
+} from '../recruitment/models/clearance-checklist.schema';
+import { AccessRevocationDto } from './dto/access-revocation.dto';
+import { ClearanceChecklistTemplateDto } from './dto/clearance-checklist-template.dto';
+import { ClearanceInstanceDto } from './dto/clearance-instance.dto';
+import { ClearanceItemDto } from './dto/clearance-item.dto';
 import { InitiateTerminationReviewDto } from './dto/initiate-termination-review.dto';
 import { TerminationReviewDetailDto } from './dto/termination-review-detail.dto';
 import { TerminationReviewSummaryDto } from './dto/termination-review-summary.dto';
@@ -19,9 +28,25 @@ interface TerminationMetadata {
 
 @Injectable()
 export class OffboardingService {
+  private readonly clearanceTemplates: ClearanceChecklistTemplateDto[] = [
+    {
+      id: 'default',
+      name: 'Standard Employee Exit',
+      items: [
+        { department: 'IT', label: 'Return laptop and accessories' },
+        { department: 'FACILITIES', label: 'Return access card / badge' },
+        { department: 'FINANCE', label: 'Expense and advance settlement' },
+        { department: 'LINE_MANAGER', label: 'Handover of duties' },
+        { department: 'HR', label: 'Finalize exit paperwork' },
+      ],
+    },
+  ];
+
   constructor(
     @InjectModel(TerminationRequest.name)
     private readonly terminationRequestModel: Model<TerminationRequestDocument>,
+    @InjectModel(ClearanceChecklist.name)
+    private readonly clearanceChecklistModel: Model<ClearanceChecklistDocument>,
   ) {}
 
   private parseMetadata(raw?: string): TerminationMetadata {
@@ -47,6 +72,25 @@ export class OffboardingService {
       performanceRecordId: dto.performanceRecordId,
       reasonCode: dto.reasonCode,
     });
+  }
+
+  private parseItemComments(raw?: string): {
+    label?: string;
+    remarks?: string;
+  } {
+    if (!raw) {
+      return {};
+    }
+    try {
+      return JSON.parse(raw);
+    } catch {
+      // TODO[SCHEMA]: OFF-006 / OFF-010 need dedicated label/remarks fields for clearance items.
+      return {};
+    }
+  }
+
+  private buildItemComments(label: string, remarks?: string): string {
+    return JSON.stringify({ label, remarks });
   }
 
   private mapToDetailDto(
@@ -136,5 +180,192 @@ export class OffboardingService {
       .sort({ createdAt: -1 });
 
     return reviews.map((review) => this.mapToSummaryDto(review));
+  }
+
+  // OFF-006 – store a reusable clearance checklist template in-memory due to missing schema support.
+  createClearanceChecklistTemplate(
+    dto: ClearanceChecklistTemplateDto,
+  ): ClearanceChecklistTemplateDto {
+    // TODO[SCHEMA]: OFF-006 suggests a dedicated clearance template schema. Persisting in-memory for now.
+    const template: ClearanceChecklistTemplateDto = {
+      ...dto,
+      id: dto.id ?? new Types.ObjectId().toString(),
+    };
+    const existingIndex = this.clearanceTemplates.findIndex(
+      (item) => item.id === template.id,
+    );
+    if (existingIndex >= 0) {
+      this.clearanceTemplates[existingIndex] = template;
+    } else {
+      this.clearanceTemplates.push(template);
+    }
+    return template;
+  }
+
+  private getDefaultTemplate(): ClearanceChecklistTemplateDto {
+    return this.clearanceTemplates[0];
+  }
+
+  private mapChecklistToDto(
+    checklist: ClearanceChecklistDocument,
+    employeeId?: string,
+  ): ClearanceInstanceDto {
+    const items: ClearanceItemDto[] = (checklist.items || []).map((item: any) => {
+      const comments = this.parseItemComments(item.comments);
+      return {
+        id: item._id?.toString?.() ?? '',
+        department: item.department,
+        label:
+          comments.label ??
+          `${item.department} clearance` /* fallback label if schema strips extras */,
+        status: item.status,
+        remarks: comments.remarks,
+      };
+    });
+
+    const overallStatus = this.calculateOverallStatus(items.map((i) => i.status));
+
+    return {
+      id: checklist._id?.toString?.() ?? '',
+      employeeId: employeeId ?? '',
+      terminationRequestId: checklist.terminationId?.toString?.(),
+      overallStatus,
+      items,
+    };
+  }
+
+  private calculateOverallStatus(itemStatuses: string[]): string {
+    if (itemStatuses.length === 0) {
+      // TODO[SCHEMA]: OFF-010 would benefit from explicit overall status persistence.
+      return 'IN_PROGRESS';
+    }
+    const hasRejection = itemStatuses.some(
+      (status) => status === ApprovalStatus.REJECTED,
+    );
+    if (hasRejection) {
+      return 'BLOCKED';
+    }
+    const allApproved = itemStatuses.every(
+      (status) => status === ApprovalStatus.APPROVED,
+    );
+    return allApproved ? 'CLEARED' : 'IN_PROGRESS';
+  }
+
+  async instantiateClearanceForTermination(
+    terminationRequestId: string,
+    employeeId: string,
+  ): Promise<ClearanceInstanceDto> {
+    const termination = await this.terminationRequestModel.findById(
+      terminationRequestId,
+    );
+    if (!termination) {
+      throw new NotFoundException('Termination request not found');
+    }
+
+    const template = this.getDefaultTemplate();
+    const items = template.items.map((item) => ({
+      department: item.department,
+      status: ApprovalStatus.PENDING,
+      comments: this.buildItemComments(item.label),
+      updatedAt: new Date(),
+    }));
+
+    const checklist = await this.clearanceChecklistModel.create({
+      terminationId: new Types.ObjectId(terminationRequestId),
+      items,
+      // TODO[SCHEMA]: OFF-006 expects associating equipment/card details per item; using existing fields only.
+    });
+
+    const resolvedEmployeeId =
+      employeeId || termination.employeeId?.toString?.() || '';
+    return this.mapChecklistToDto(checklist, resolvedEmployeeId);
+  }
+
+  async updateClearanceItemStatus(
+    instanceId: string,
+    itemId: string,
+    status: string,
+    remarks?: string,
+  ): Promise<ClearanceInstanceDto> {
+    const checklist = await this.clearanceChecklistModel.findById(instanceId);
+    if (!checklist) {
+      throw new NotFoundException('Clearance instance not found');
+    }
+
+    const item = (checklist.items || []).find(
+      (it: any) => it._id?.toString?.() === itemId,
+    );
+    if (!item) {
+      throw new NotFoundException('Clearance item not found');
+    }
+
+    item.status = status;
+    const existingComments = this.parseItemComments(item.comments);
+    item.comments = this.buildItemComments(existingComments.label ?? '', remarks);
+    item.updatedAt = new Date();
+
+    await checklist.save();
+
+    const terminationIdString = checklist.terminationId?.toString?.();
+    const termination = terminationIdString
+      ? await this.terminationRequestModel.findById(terminationIdString)
+      : null;
+
+    const dto = this.mapChecklistToDto(checklist, termination?.employeeId?.toString?.());
+
+    if (dto.overallStatus === 'CLEARED' && termination?.terminationDate) {
+      // TODO[INTEGRATION]: Notify Payroll for final settlement once clearance is cleared (OFF-010, BR-13b/c, BR-14).
+      await this.revokeSystemAccess(
+        termination.employeeId?.toString?.() ?? '',
+        termination.terminationDate,
+      );
+    }
+
+    return dto;
+  }
+
+  async getClearanceInstanceByEmployee(
+    employeeId: string,
+  ): Promise<ClearanceInstanceDto | null> {
+    const termination = await this.terminationRequestModel
+      .findOne({ employeeId: new Types.ObjectId(employeeId) })
+      .sort({ createdAt: -1 });
+    if (!termination) {
+      return null;
+    }
+
+    const checklist = await this.clearanceChecklistModel.findOne({
+      terminationId: termination._id,
+    });
+    if (!checklist) {
+      return null;
+    }
+    return this.mapChecklistToDto(checklist, employeeId);
+  }
+
+  async getClearanceInstanceById(id: string): Promise<ClearanceInstanceDto> {
+    const checklist = await this.clearanceChecklistModel.findById(id);
+    if (!checklist) {
+      throw new NotFoundException('Clearance instance not found');
+    }
+    const terminationIdString = checklist.terminationId?.toString?.();
+    const termination = terminationIdString
+      ? await this.terminationRequestModel.findById(terminationIdString)
+      : null;
+    return this.mapChecklistToDto(checklist, termination?.employeeId?.toString?.());
+  }
+
+  async revokeSystemAccess(
+    employeeId: string,
+    effectiveDate: Date,
+    reasons?: string,
+  ): Promise<void> {
+    const payload: AccessRevocationDto = {
+      employeeId,
+      terminationEffectiveDate: effectiveDate,
+      reasons,
+    };
+    // TODO[INTEGRATION]: Send AccessRevocationDto to IT/Access systems to revoke SSO, email, and system accounts.
+    // Requirement: OFF-007, BR-3(c), BR-19.
   }
 }

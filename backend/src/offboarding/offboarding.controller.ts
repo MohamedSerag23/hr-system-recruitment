@@ -1,4 +1,7 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { AccessRevocationDto } from './dto/access-revocation.dto';
+import { ClearanceChecklistTemplateDto } from './dto/clearance-checklist-template.dto';
+import { ClearanceInstanceDto } from './dto/clearance-instance.dto';
 import { InitiateTerminationReviewDto } from './dto/initiate-termination-review.dto';
 import { TerminationReviewDetailDto } from './dto/termination-review-detail.dto';
 import { TerminationReviewSummaryDto } from './dto/termination-review-summary.dto';
@@ -28,5 +31,67 @@ export class OffboardingController {
     @Query('status') status?: string,
   ): Promise<TerminationReviewSummaryDto[]> {
     return this.offboardingService.listPendingTerminationReviews(status);
+  }
+
+  // OFF-006 – define a reusable clearance checklist template (in-memory placeholder).
+  @Post('clearance-templates')
+  createClearanceChecklistTemplate(
+    @Body() dto: ClearanceChecklistTemplateDto,
+  ): ClearanceChecklistTemplateDto {
+    return this.offboardingService.createClearanceChecklistTemplate(dto);
+  }
+
+  // OFF-006 + OFF-010 – instantiate clearance workflow for a termination.
+  @Post('termination/:terminationId/clearance')
+  instantiateClearance(
+    @Param('terminationId') terminationId: string,
+    @Body('employeeId') employeeId: string,
+  ): Promise<ClearanceInstanceDto> {
+    return this.offboardingService.instantiateClearanceForTermination(
+      terminationId,
+      employeeId,
+    );
+  }
+
+  // OFF-010 – fetch clearance for employee.
+  @Get('clearance/employee/:employeeId')
+  getClearanceByEmployee(
+    @Param('employeeId') employeeId: string,
+  ): Promise<ClearanceInstanceDto | null> {
+    return this.offboardingService.getClearanceInstanceByEmployee(employeeId);
+  }
+
+  // OFF-010 – fetch clearance by instance id.
+  @Get('clearance/:id')
+  getClearanceById(
+    @Param('id') id: string,
+  ): Promise<ClearanceInstanceDto> {
+    return this.offboardingService.getClearanceInstanceById(id);
+  }
+
+  // OFF-010 – update clearance item status and remarks.
+  @Patch('clearance/:instanceId/items/:itemId')
+  updateClearanceItem(
+    @Param('instanceId') instanceId: string,
+    @Param('itemId') itemId: string,
+    @Body('status') status: string,
+    @Body('remarks') remarks?: string,
+  ): Promise<ClearanceInstanceDto> {
+    return this.offboardingService.updateClearanceItemStatus(
+      instanceId,
+      itemId,
+      status,
+      remarks,
+    );
+  }
+
+  // OFF-007 – manual access revocation trigger.
+  @Post('access-revocation')
+  revokeAccess(@Body() dto: AccessRevocationDto): Promise<void> {
+    return this.offboardingService.revokeSystemAccess(
+      dto.employeeId,
+      dto.terminationEffectiveDate,
+      dto.reasons,
+    );
   }
 }
