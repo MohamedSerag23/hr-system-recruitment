@@ -4,7 +4,10 @@ import { ClearanceChecklistTemplateDto } from './dto/clearance-checklist-templat
 import { ClearanceInstanceDto } from './dto/clearance-instance.dto';
 import { ExitSettlementNotificationDto } from './dto/exit-settlement-notification.dto';
 import { ExitSettlementPreviewDto } from './dto/exit-settlement-preview.dto';
+import { CreateResignationRequestDto } from './dto/create-resignation-request.dto';
 import { InitiateTerminationReviewDto } from './dto/initiate-termination-review.dto';
+import { ResignationRequestListItemDto } from './dto/resignation-request-list-item.dto';
+import { ResignationRequestStatusDto } from './dto/resignation-request-status.dto';
 import { TerminationReviewDetailDto } from './dto/termination-review-detail.dto';
 import { TerminationReviewSummaryDto } from './dto/termination-review-summary.dto';
 import { OffboardingService } from './offboarding.service';
@@ -33,6 +36,30 @@ export class OffboardingController {
     @Query('status') status?: string,
   ): Promise<TerminationReviewSummaryDto[]> {
     return this.offboardingService.listPendingTerminationReviews(status);
+  }
+
+  // OFF-018 – allow employees to submit resignation requests with reasoning.
+  @Post('resignations')
+  createResignation(
+    @Body() dto: CreateResignationRequestDto,
+  ): Promise<ResignationRequestStatusDto> {
+    return this.offboardingService.createResignationRequest(dto);
+  }
+
+  // OFF-019 – view a single resignation request status.
+  @Get('resignations/:id')
+  getResignationById(
+    @Param('id') id: string,
+  ): Promise<ResignationRequestStatusDto> {
+    return this.offboardingService.getResignationRequestById(id);
+  }
+
+  // OFF-019 – list all resignation requests for an employee.
+  @Get('employees/:employeeId/resignations')
+  getEmployeeResignations(
+    @Param('employeeId') employeeId: string,
+  ): Promise<ResignationRequestListItemDto[]> {
+    return this.offboardingService.getEmployeeResignationRequests(employeeId);
   }
 
   // OFF-006 – define a reusable clearance checklist template (in-memory placeholder).
@@ -112,4 +139,5 @@ export class OffboardingController {
   ): Promise<ExitSettlementNotificationDto> {
     return this.offboardingService.sendExitSettlementNotification(employeeId);
   }
+
 }

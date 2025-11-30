@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { FilterQuery, Model, Types } from 'mongoose';
 import { ApprovalStatus } from '../recruitment/enums/approval-status.enum';
@@ -19,6 +19,9 @@ import { ClearanceItemDto } from './dto/clearance-item.dto';
 import { ExitSettlementNotificationDto } from './dto/exit-settlement-notification.dto';
 import { ExitSettlementPreviewDto } from './dto/exit-settlement-preview.dto';
 import { InitiateTerminationReviewDto } from './dto/initiate-termination-review.dto';
+import { CreateResignationRequestDto } from './dto/create-resignation-request.dto';
+import { ResignationRequestListItemDto } from './dto/resignation-request-list-item.dto';
+import { ResignationRequestStatusDto } from './dto/resignation-request-status.dto';
 import { TerminationReviewDetailDto } from './dto/termination-review-detail.dto';
 import { TerminationReviewSummaryDto } from './dto/termination-review-summary.dto';
 
@@ -26,6 +29,7 @@ interface TerminationMetadata {
   requestedById?: string;
   performanceRecordId?: string;
   reasonCode?: string;
+  currentStep?: string;
 }
 
 @Injectable()
@@ -61,6 +65,7 @@ export class OffboardingService {
         requestedById: parsed.requestedById,
         performanceRecordId: parsed.performanceRecordId,
         reasonCode: parsed.reasonCode,
+        currentStep: parsed.currentStep,
       };
     } catch (err) {
       // TODO[SCHEMA]: OFF-001 lacks dedicated fields for requestedBy/performance context; using hrComments to store metadata.
@@ -73,6 +78,13 @@ export class OffboardingService {
       requestedById: dto.requestedById,
       performanceRecordId: dto.performanceRecordId,
       reasonCode: dto.reasonCode,
+    });
+  }
+
+  private buildResignationMetadata(dto: CreateResignationRequestDto): string {
+    return JSON.stringify({
+      reasonCode: dto.reasonCode,
+      currentStep: 'LINE_MANAGER',
     });
   }
 
@@ -126,6 +138,34 @@ export class OffboardingService {
     };
   }
 
+  private mapToResignationStatusDto(
+    request: TerminationRequestDocument,
+  ): ResignationRequestStatusDto {
+    const meta = this.parseMetadata((request as any).hrComments);
+    return {
+      id: request._id?.toString?.() ?? '',
+      employeeId: request.employeeId?.toString?.() ?? '',
+      submittedAt: (request as any).createdAt,
+      proposedLastWorkingDay:
+        request.terminationDate ?? (request as any).createdAt ?? new Date(),
+      reasonDescription: request.reason,
+      status: request.status,
+      currentStep: meta.currentStep,
+    };
+  }
+
+  private mapToResignationListItemDto(
+    request: TerminationRequestDocument,
+  ): ResignationRequestListItemDto {
+    return {
+      id: request._id?.toString?.() ?? '',
+      submittedAt: (request as any).createdAt,
+      proposedLastWorkingDay:
+        request.terminationDate ?? (request as any).createdAt ?? new Date(),
+      status: request.status,
+    };
+  }
+
   // TODO[INTEGRATION]: Offboarding Approval Workflow
   // - Future steps will approve/reject termination reviews.
   // - Approved reviews will trigger access revocation, payroll adjustments, and exit tasks.
@@ -135,6 +175,70 @@ export class OffboardingService {
       return;
     }
     // TODO[INTEGRATION]: OFF-001 – verify performance record/warning in Performance Management (PM) module.
+  }
+
+  // OFF-018 – employee-initiated resignation request creation.
+  async createResignationRequest(
+    dto: CreateResignationRequestDto,
+  ): Promise<ResignationRequestStatusDto> {
+    if (!dto.contractId) {
+      // TODO[SCHEMA]: TerminationRequest schema requires contractId; resignation flow would ideally link to employment contract.
+      throw new BadRequestException(
+        'Contract reference is required to submit a resignation request.',
+      );
+    }
+
+    const metadata = this.buildResignationMetadata(dto);
+
+    const created = await this.terminationRequestModel.create({
+      employeeId: new Types.ObjectId(dto.employeeId),
+      initiator: TerminationInitiation.EMPLOYEE,
+      reason: dto.reasonDescription,
+      hrComments: metadata,
+      status: TerminationStatus.PENDING,
+      terminationDate: dto.proposedLastWorkingDay,
+      contractId: new Types.ObjectId(dto.contractId),
+    });
+
+    return this.mapToResignationStatusDto(created);
+  }
+
+  async getResignationRequestById(
+    id: string,
+  ): Promise<ResignationRequestStatusDto> {
+    const request = await this.terminationRequestModel.findById(id);
+    if (!request) {
+      throw new NotFoundException('Resignation request not found');
+    }
+    return this.mapToResignationStatusDto(request);
+  }
+
+  async getEmployeeResignationRequests(
+    employeeId: string,
+  ): Promise<ResignationRequestListItemDto[]> {
+    const requests = await this.terminationRequestModel
+      .find({
+        employeeId: new Types.ObjectId(employeeId),
+        initiator: TerminationInitiation.EMPLOYEE,
+      })
+      .sort({ createdAt: -1 });
+
+    return requests.map((req) => this.mapToResignationListItemDto(req));
+  }
+
+  private async advanceResignationApprovalStep(
+    requestId: string,
+    approverRole: string,
+    approved: boolean,
+  ): Promise<void> {
+    // TODO[INTEGRATION]: Offboarding Approval Workflow for resignations
+    // - Update request status based on approverRole (LINE_MANAGER, FINANCE, HR).
+    // - When fully approved: trigger termination/offboarding, clearance checklist, access revocation, and exit settlement.
+    // - When rejected: mark as REJECTED and notify employee.
+    // Requirement: BR-6, OFF-018, OFF-019.
+    void requestId;
+    void approverRole;
+    void approved;
   }
 
   async initiateTerminationReview(
