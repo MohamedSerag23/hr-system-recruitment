@@ -1,4 +1,4 @@
-import { IsBoolean, IsDate, IsMongoId, IsOptional } from 'class-validator';
+import { IsBoolean, IsDate, IsMongoId, IsOptional, IsDateString } from 'class-validator';
 
 export class CandidateConsentDto {
   @IsMongoId()
@@ -18,5 +18,5 @@ export class CandidateConsentDto {
   // persistence once schema support exists.
   @IsOptional()
   @IsDate()
-  timestamp?: Date;
+  timestamp?: string;
 }

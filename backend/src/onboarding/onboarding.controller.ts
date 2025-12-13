@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { OnboardingService } from './onboarding.service';
 import { CreateOnboardingChecklistDto } from './dto/create-onboarding-checklist.dto';
 import { StartOnboardingDto } from './dto/start-onboarding.dto';
@@ -8,24 +16,35 @@ import { ProvisioningRequestDto } from './dto/provisioning-request.dto';
 import { ProvisioningTaskDto } from './dto/provisioning-task.dto';
 import { CancelOnboardingDto } from './dto/cancel-onboarding.dto';
 
+import {
+  JwtAuthGuard,
+  RolesGuard,
+  Permissions,
+  Permission,
+} from '../auth';
+
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('onboarding')
 export class OnboardingController {
   constructor(private readonly onboardingService: OnboardingService) {}
 
+  // HR configuration
+  @Permissions(Permission.MANAGE_RECRUITMENT)
   @Post('checklists')
-  // ONB-001 – checklist configuration
   async createChecklist(@Body() dto: CreateOnboardingChecklistDto) {
     return this.onboardingService.createOnboardingChecklist(dto);
   }
 
+  // Triggered from accepted offer
+  @Permissions(Permission.MANAGE_RECRUITMENT)
   @Post('start')
-  // ONB-002 – uses signed contract (from Recruitment) when starting onboarding
   async startOnboarding(@Body() dto: StartOnboardingDto) {
     return this.onboardingService.startOnboardingForAcceptedOffer(dto);
   }
 
+  // Candidate / HR document handling
+  @Permissions(Permission.MANAGE_RECRUITMENT, Permission.VIEW_APPLICATIONS)
   @Post(':onboardingId/documents')
-  // ONB-007, BR-7 – document upload for compliance prior to first working day.
   async uploadDocument(
     @Param('onboardingId') onboardingId: string,
     @Body() dto: UploadOnboardingDocumentDto,
@@ -36,6 +55,7 @@ export class OnboardingController {
     });
   }
 
+  @Permissions(Permission.MANAGE_RECRUITMENT, Permission.VIEW_APPLICATIONS)
   @Get(':onboardingId/documents')
   async getOnboardingDocuments(
     @Param('onboardingId') onboardingId: string,
@@ -43,6 +63,7 @@ export class OnboardingController {
     return this.onboardingService.getOnboardingDocuments(onboardingId);
   }
 
+  @Permissions(Permission.MANAGE_RECRUITMENT, Permission.VIEW_APPLICATIONS)
   @Get('candidates/:candidateId/documents')
   async getCandidateDocuments(
     @Param('candidateId') candidateId: string,
@@ -50,8 +71,9 @@ export class OnboardingController {
     return this.onboardingService.getCandidateDocuments(candidateId);
   }
 
+  // HR verification
+  @Permissions(Permission.MANAGE_RECRUITMENT)
   @Patch('documents/:documentId/verify')
-  // BR-7 – HR verification hook for uploaded documents.
   async verifyDocument(
     @Param('documentId') documentId: string,
     @Body('hrUserId') hrUserId: string,
@@ -59,17 +81,20 @@ export class OnboardingController {
     return this.onboardingService.verifyOnboardingDocument(documentId, hrUserId);
   }
 
+  // Tracker views – new hire & HR
+  @Permissions(Permission.MANAGE_RECRUITMENT, Permission.VIEW_APPLICATIONS)
   @Get('candidates/:candidateId/tracker')
-  // ONB-004 – new hire onboarding tracker
   async getTrackerForCandidate(@Param('candidateId') candidateId: string) {
     return this.onboardingService.getOnboardingTrackerForCandidate(candidateId);
   }
 
+  @Permissions(Permission.MANAGE_RECRUITMENT, Permission.VIEW_APPLICATIONS)
   @Get(':onboardingId/tracker')
   async getTrackerById(@Param('onboardingId') onboardingId: string) {
     return this.onboardingService.getOnboardingTrackerById(onboardingId);
   }
 
+  @Permissions(Permission.MANAGE_RECRUITMENT, Permission.VIEW_APPLICATIONS)
   @Patch(':onboardingId/tasks/:taskId/complete')
   async completeTask(
     @Param('onboardingId') onboardingId: string,
@@ -83,8 +108,9 @@ export class OnboardingController {
     );
   }
 
+  // Provisioning / payroll triggers – HR / IT / facilities
+  @Permissions(Permission.MANAGE_RECRUITMENT)
   @Post(':onboardingId/provisioning')
-  // ONB-009/ONB-012 – manual trigger for provisioning tasks.
   async createProvisioning(
     @Param('onboardingId') onboardingId: string,
     @Body() dto: ProvisioningRequestDto,
@@ -99,40 +125,40 @@ export class OnboardingController {
     return tasks;
   }
 
+  @Permissions(Permission.MANAGE_RECRUITMENT)
   @Post(':onboardingId/provision-accounts')
-  // ONB-009 – trigger IT provisioning
   async provisionAccounts(@Param('onboardingId') onboardingId: string): Promise<void> {
     await this.onboardingService.provisionAccounts(onboardingId);
   }
 
+  @Permissions(Permission.MANAGE_RECRUITMENT)
   @Post(':onboardingId/reserve-resources')
-  // ONB-012 – trigger facilities provisioning
   async reserveResources(@Param('onboardingId') onboardingId: string): Promise<void> {
     await this.onboardingService.reserveResources(onboardingId);
   }
 
+  @Permissions(Permission.MANAGE_RECRUITMENT, Permission.MANAGE_PAYROLL)
   @Post(':onboardingId/payroll/initiate')
-  // ONB-018 – manual trigger for payroll initiation integration
   async triggerPayroll(@Param('onboardingId') onboardingId: string): Promise<void> {
     await this.onboardingService.triggerPayrollInitiation(onboardingId);
   }
 
+  @Permissions(Permission.MANAGE_RECRUITMENT, Permission.MANAGE_PAYROLL)
   @Post(':onboardingId/payroll/signing-bonus')
-  // ONB-019 – manual trigger for signing bonus processing
   async triggerSigningBonus(
     @Param('onboardingId') onboardingId: string,
   ): Promise<void> {
     await this.onboardingService.triggerSigningBonusProcessing(onboardingId);
   }
 
+  @Permissions(Permission.MANAGE_RECRUITMENT)
   @Post(':onboardingId/schedule-access-revocation')
-  // ONB-013 – schedule access revocation at exit
   async scheduleAccessRevocation(@Param('onboardingId') onboardingId: string): Promise<void> {
     await this.onboardingService.scheduleAccessRevocation(onboardingId);
   }
 
+  @Permissions(Permission.MANAGE_RECRUITMENT)
   @Patch(':onboardingId/cancel')
-  // ONB-013 – cancel onboarding for no-show scenarios
   async cancelOnboarding(
     @Param('onboardingId') onboardingId: string,
     @Body() dto: CancelOnboardingDto,

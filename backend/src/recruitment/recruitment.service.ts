@@ -81,9 +81,7 @@ export class RecruitmentService {
     private readonly onboardingService: OnboardingService,
   ) {}
 
-  /**
-   * Job Templates
-  */
+  /*Job Templates*/
   async createJobTemplate(dto: CreateJobTemplateDto): Promise<JobTemplate> {
     // TODO[INTEGRATION]: Validate department against Organizational Structure service before creating template.
     // Requirement: REC-003, BR-2
