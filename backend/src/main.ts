@@ -19,10 +19,10 @@ async function bootstrap() {
  );
 
  // CORS
- app.enableCors({
-   origin: process.env.FRONTEND_URL || 'http://localhost:3000',
-   credentials: true,
- });
+app.enableCors({
+  origin: true,
+  credentials: true,
+});
 
   await app.listen(process.env.PORT ?? 3000);
 }
