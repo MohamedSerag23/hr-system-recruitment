@@ -3,12 +3,26 @@ import { HydratedDocument, Types } from 'mongoose';
 
 @Schema({ timestamps: true })
 export class JobRequisition {
-
   @Prop({ required: true })
   requisitionId: string;
 
   @Prop({ type: Types.ObjectId, ref: 'JobTemplate' })
   templateId: Types.ObjectId;
+
+  @Prop()
+  title?: string;
+
+  @Prop()
+  department?: string;
+
+  @Prop({ type: [String], default: [] })
+  qualifications?: string[];
+
+  @Prop({ type: [String], default: [] })
+  skills?: string[];
+
+  @Prop()
+  description?: string;
 
   @Prop({ required: true })
   openings: number;
@@ -19,10 +33,7 @@ export class JobRequisition {
   @Prop({ type: Types.ObjectId, ref: 'User', required: true })
   hiringManagerId: Types.ObjectId;
 
-  @Prop({
-    enum: ['draft', 'published', 'closed'],
-    default: 'draft'
-  })
+  @Prop({ enum: ['draft', 'published', 'closed'], default: 'draft' })
   publishStatus: string;
 
   @Prop()
@@ -31,6 +42,7 @@ export class JobRequisition {
   @Prop()
   expiryDate?: Date;
 }
+
 
 export type JobRequisitionDocument = HydratedDocument<JobRequisition>;
 export const JobRequisitionSchema = SchemaFactory.createForClass(JobRequisition);

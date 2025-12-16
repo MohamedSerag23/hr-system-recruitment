@@ -1,3 +1,5 @@
+import { SystemRole } from '../employee-profile/enums/employee-profile.enums';
+
 export enum Permission {
   // Profile Module
   MANAGE_ALL_PROFILES = 'MANAGE_ALL_PROFILES',
@@ -18,9 +20,17 @@ export enum Permission {
   VIEW_TEAM_ATTENDANCE = 'VIEW_TEAM_ATTENDANCE',
   CLOCK_IN_OUT = 'CLOCK_IN_OUT',
 
-  // Recruitment Module
+  // Recruitment Module (old coarse permissions)
   MANAGE_RECRUITMENT = 'MANAGE_RECRUITMENT',
   VIEW_APPLICATIONS = 'VIEW_APPLICATIONS',
+
+  // Recruitment Module (new fine-grained permissions)
+  VIEW_RECRUITMENT = 'VIEW_RECRUITMENT',
+  MANAGE_JOB_TEMPLATES = 'MANAGE_JOB_TEMPLATES',
+  CREATE_JOB_REQUISITION = 'CREATE_JOB_REQUISITION',
+  EDIT_OWN_REQUISITION = 'EDIT_OWN_REQUISITION',
+  APPROVE_REQUISITION = 'APPROVE_REQUISITION',
+  DELETE_REQUISITION = 'DELETE_REQUISITION',
 
   // Leaves Module
   MANAGE_LEAVES = 'MANAGE_LEAVES',
@@ -32,20 +42,24 @@ export enum Permission {
   APPROVE_PAYROLL = 'APPROVE_PAYROLL',
   VIEW_OWN_PAYSLIP = 'VIEW_OWN_PAYSLIP',
 }
-import { SystemRole } from '../employee-profile/enums/employee-profile.enums';
 
 export const ROLE_PERMISSIONS: Record<SystemRole, Permission[]> = {
-  [SystemRole.SYSTEM_ADMIN]:
-    Object.values(Permission),
+  [SystemRole.SYSTEM_ADMIN]: Object.values(Permission),
 
   [SystemRole.HR_MANAGER]: [
     Permission.MANAGE_ALL_PROFILES,
     Permission.VIEW_ORG_STRUCTURE,
     Permission.MANAGE_APPRAISALS,
     Permission.MANAGE_ATTENDANCE,
-    Permission.MANAGE_RECRUITMENT,
     Permission.MANAGE_LEAVES,
     Permission.APPROVE_PAYROLL,
+
+    // Recruitment (Manager)
+    Permission.VIEW_RECRUITMENT,
+    Permission.MANAGE_JOB_TEMPLATES,
+    Permission.CREATE_JOB_REQUISITION,
+    Permission.APPROVE_REQUISITION,
+    Permission.DELETE_REQUISITION,
   ],
 
   [SystemRole.HR_ADMIN]: [
@@ -59,6 +73,11 @@ export const ROLE_PERMISSIONS: Record<SystemRole, Permission[]> = {
     Permission.MANAGE_ALL_PROFILES,
     Permission.VIEW_ORG_STRUCTURE,
     Permission.VIEW_APPLICATIONS,
+
+    // Recruitment (HR Staff)
+    Permission.VIEW_RECRUITMENT,          // can view templates + requisitions list/preview
+    Permission.CREATE_JOB_REQUISITION,    // can create requisitions
+    Permission.EDIT_OWN_REQUISITION,      // later: enforce draft+createdBy in service
   ],
 
   [SystemRole.PAYROLL_SPECIALIST]: [
@@ -73,10 +92,12 @@ export const ROLE_PERMISSIONS: Record<SystemRole, Permission[]> = {
   ],
 
   [SystemRole.LEGAL_POLICY_ADMIN]: [
-    Permission.MANAGE_PAYROLL, // For tax/legal config
+    Permission.MANAGE_PAYROLL,
   ],
 
   [SystemRole.RECRUITER]: [
+    // if you want Recruiter to behave like HR Employee in recruitment,
+    // change these to VIEW_RECRUITMENT/CREATE_JOB_REQUISITION/EDIT_OWN_REQUISITION.
     Permission.MANAGE_RECRUITMENT,
     Permission.VIEW_APPLICATIONS,
   ],
@@ -96,16 +117,16 @@ export const ROLE_PERMISSIONS: Record<SystemRole, Permission[]> = {
     Permission.REQUEST_LEAVE,
     Permission.VIEW_OWN_PAYSLIP,
   ],
-    [SystemRole.PAYROLL_MANAGER]: [
+
+  [SystemRole.PAYROLL_MANAGER]: [
     Permission.MANAGE_PAYROLL,
     Permission.APPROVE_PAYROLL,
     Permission.VIEW_TEAM_ATTENDANCE,
     Permission.VIEW_ORG_STRUCTURE,
   ],
 
-
   [SystemRole.JOB_CANDIDATE]: [
-    Permission.VIEW_APPLICATIONS, // View own application
+    Permission.VIEW_APPLICATIONS, // only their own flows (and NOT HR endpoints)
   ],
 };
 

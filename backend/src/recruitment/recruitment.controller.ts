@@ -7,6 +7,7 @@ import {
   Post,
   Query,
   UseGuards,
+  Delete,
 } from '@nestjs/common';
 import { RecruitmentService } from './recruitment.service';
 import { CreateJobTemplateDto } from './dto/create-job-template.dto';
@@ -36,6 +37,7 @@ import { RecruitmentOverviewAnalyticsDto } from './dto/recruitment-overview-anal
 import { CandidateConsentDto } from './dto/candidate-consent.dto';
 import { UpdateOfferApprovalStatusDto } from './dto/update-offer-approval-status.dto';
 import { SendOfferDto } from './dto/send-offer.dto';
+import { UpdateRequisitionStatusDto } from './dto/update-requisition-status.dto';
 
 // auth / permissions
 import {
@@ -51,54 +53,65 @@ import {
 export class RecruitmentController {
   constructor(private readonly recruitmentService: RecruitmentService) {}
 
-  // -------- Job templates (HR only) --------
+  // -------- Job templates --------
+  // HR Manager: manage templates
+  // HR Employee: view templates only
 
-  @Permissions(Permission.MANAGE_RECRUITMENT)
+  @Permissions(Permission.MANAGE_JOB_TEMPLATES)
   @Post('job-templates')
   createTemplate(@Body() dto: CreateJobTemplateDto) {
     return this.recruitmentService.createJobTemplate(dto);
   }
 
-  @Permissions(Permission.MANAGE_RECRUITMENT)
+  @Permissions(Permission.VIEW_RECRUITMENT)
   @Get('job-templates')
   listTemplates(@Query() filter: JobTemplateFiltersDto) {
     return this.recruitmentService.getJobTemplates(filter);
   }
 
-  @Permissions(Permission.MANAGE_RECRUITMENT)
+  @Permissions(Permission.VIEW_RECRUITMENT)
   @Get('job-templates/:id')
   getTemplate(@Param('id') id: string) {
     return this.recruitmentService.getJobTemplateById(id);
   }
 
-  @Permissions(Permission.MANAGE_RECRUITMENT)
+  @Permissions(Permission.MANAGE_JOB_TEMPLATES)
   @Patch('job-templates/:id')
   updateTemplate(@Param('id') id: string, @Body() dto: UpdateJobTemplateDto) {
     return this.recruitmentService.updateJobTemplate(id, dto);
   }
+  // -------- Job requisitions --------
+  // HR Manager: create + approve/publish + delete
+  // HR Employee: create + edit drafts they created (enforced later) + view list/preview
 
-  // -------- Job requisitions (HR only) --------
-
-  @Permissions(Permission.MANAGE_RECRUITMENT)
+  @Permissions(Permission.CREATE_JOB_REQUISITION)
   @Post('job-requisitions')
   createRequisition(@Body() dto: CreateJobRequisitionDto) {
     return this.recruitmentService.createJobRequisition(dto);
   }
 
-  @Permissions(Permission.MANAGE_RECRUITMENT)
+  @Permissions(Permission.VIEW_RECRUITMENT)
   @Get('job-requisitions')
   listRequisitions(@Query() filter: JobRequisitionFiltersDto) {
     return this.recruitmentService.getJobRequisitions(filter);
   }
 
-  @Permissions(Permission.MANAGE_RECRUITMENT)
+  @Permissions(Permission.VIEW_RECRUITMENT)
   @Get('job-requisitions/:id')
   getRequisition(@Param('id') id: string) {
     return this.recruitmentService.getJobRequisitionById(id);
   }
 
-  // This is used by careers page – allow read-only recruitment viewers too
-  @Permissions(Permission.MANAGE_RECRUITMENT, Permission.VIEW_APPLICATIONS)
+  @Permissions(Permission.APPROVE_REQUISITION)
+  @Patch('job-requisitions/:id/status')
+  updateRequisitionStatus(
+    @Param('id') id: string,
+    @Body() dto: UpdateRequisitionStatusDto,
+  ) {
+    return this.recruitmentService.updateJobRequisitionStatus(id, dto);
+  }
+
+  @Permissions(Permission.VIEW_RECRUITMENT)
   @Get('job-requisitions/:id/preview')
   previewRequisition(
     @Param('id') id: string,
@@ -106,7 +119,8 @@ export class RecruitmentController {
     return this.recruitmentService.previewJobRequisition(id);
   }
 
-  @Permissions(Permission.MANAGE_RECRUITMENT)
+  // For now: allow creators to update. Later enforce "draft + createdBy" in service
+  @Permissions(Permission.CREATE_JOB_REQUISITION, Permission.EDIT_OWN_REQUISITION)
   @Patch('job-requisitions/:id')
   updateRequisition(
     @Param('id') id: string,
@@ -115,7 +129,7 @@ export class RecruitmentController {
     return this.recruitmentService.updateJobRequisition(id, dto);
   }
 
-  @Permissions(Permission.MANAGE_RECRUITMENT)
+  @Permissions(Permission.APPROVE_REQUISITION)
   @Patch('job-requisitions/:id/publish')
   publishRequisition(
     @Param('id') id: string,
@@ -202,9 +216,7 @@ export class RecruitmentController {
   getCandidateApplications(
     @Param('candidateId') candidateId: string,
   ): Promise<CandidateApplicationStatusDto[]> {
-    return this.recruitmentService.getCandidateApplicationsWithStatus(
-      candidateId,
-    );
+    return this.recruitmentService.getCandidateApplicationsWithStatus(candidateId);
   }
 
   @Permissions(Permission.MANAGE_RECRUITMENT, Permission.VIEW_APPLICATIONS)
@@ -221,7 +233,7 @@ export class RecruitmentController {
     return this.recruitmentService.getRejectionNotificationTemplates();
   }
 
-  // -------- Analytics (HR only) --------
+  // -------- Analytics --------
 
   @Permissions(Permission.MANAGE_RECRUITMENT)
   @Get('analytics/overview')

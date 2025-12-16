@@ -34,7 +34,7 @@ if (useAuth) {
   const res = await fetch(url, {
     ...options,
     headers,
-    credentials: "include", // harmless even if you’re not using cookies
+    credentials: options.credentials ?? "omit", // harmless even if you’re not using cookies
   });
 
   // Try parse JSON (even on errors)
@@ -46,12 +46,39 @@ if (useAuth) {
       data = text; // keep raw text if it's not JSON
   }
   if (!res.ok) {
-    const message =
-      data?.message?.[0] ||
-      data?.message ||
-      `Request failed: ${res.status} ${res.statusText}`;
-    throw new Error(message);
+    let message = `Request failed: ${res.status} ${res.statusText}`;
+
+    if (data?.message) {
+      if (Array.isArray(data.message)) message = data.message[0];
+      else if (typeof data.message === "string") message = data.message;
+    } else if (typeof data === "string" && data.trim()) {
+      message = data;
+}
+
+throw new Error(message);
   }
 
   return data;
+  
+}
+export type AuthUser = {
+  userId: string;
+  email: string;
+  role: string;
+  employeeId?: string;
+  departmentId?: string;
+};
+
+export function getUser(): AuthUser | null {
+  if (typeof window === "undefined") return null;
+  const raw = localStorage.getItem("auth_user");
+  return raw ? JSON.parse(raw) : null;
+}
+
+export function setUser(user: AuthUser) {
+  localStorage.setItem("auth_user", JSON.stringify(user));
+}
+
+export function clearUser() {
+  localStorage.removeItem("auth_user");
 }

@@ -60,6 +60,8 @@ import { OfferResponseStatus } from './enums/offer-response-status.enum';
 import { ApprovalStatus } from './enums/approval-status.enum';
 import { RequisitionPublishStatus } from './dto/update-requisition-status.dto';
 import { OnboardingService } from '../onboarding/onboarding.service';
+import { UpdateRequisitionStatusDto } from './dto/update-requisition-status.dto';
+
 
 @Injectable()
 export class RecruitmentService {
@@ -149,7 +151,7 @@ export class RecruitmentService {
     if (!dto.location) {
       throw new BadRequestException('Job requisition requires a location');
     }
-
+  
     // TODO[SCHEMA]: JobRequisition schema currently lacks title/department/qualification/skill fields required by BR-2.
     // Requirement: REC-003, BR-2
 
@@ -160,6 +162,11 @@ export class RecruitmentService {
     return this.jobRequisitionModel.create({
       requisitionId: dto.requisitionId,
       templateId: template?._id,
+      title: dto.title ?? template?.title,
+      department: dto.department ?? template?.department,
+      qualifications: dto.qualifications ?? template?.qualifications ?? [],
+      skills: dto.skills ?? template?.skills ?? [],
+      description: dto.description ?? template?.description,
       openings: dto.openings,
       location: dto.location,
       hiringManagerId: new Types.ObjectId(dto.hiringManagerId),
@@ -195,31 +202,30 @@ export class RecruitmentService {
   }
 
   async previewJobRequisition(id: string): Promise<CareersPageJobPreviewDto> {
-    const requisition = await this.jobRequisitionModel.findById(id).lean();
-    if (!requisition) {
-      throw new NotFoundException('Job requisition not found');
-    }
-
-    const template = requisition.templateId
-      ? await this.jobTemplateModel.findById(requisition.templateId).lean()
-      : null;
-
-    // TODO[SCHEMA]: Requirement REC-023 references employer-brand content fields that are not present in JobRequisition schema. Using existing fields only.
-
-    return {
-      requisitionId: requisition.requisitionId,
-      title: template?.title,
-      department: template?.department,
-      location: requisition.location,
-      openings: requisition.openings,
-      qualifications: template?.qualifications,
-      skills: template?.skills,
-      description: template?.description,
-      postingDate: requisition.postingDate,
-      expiryDate: requisition.expiryDate,
-      publishStatus: requisition.publishStatus as RequisitionPublishStatus,
-    };
+  const requisition = await this.jobRequisitionModel.findById(id).lean();
+  if (!requisition) {
+    throw new NotFoundException('Job requisition not found');
   }
+
+  const template = requisition.templateId
+    ? await this.jobTemplateModel.findById(requisition.templateId).lean()
+    : null;
+
+  return {
+    requisitionId: requisition.requisitionId,
+    title: (requisition as any).title ?? template?.title,
+    department: (requisition as any).department ?? template?.department,
+    qualifications: (requisition as any).qualifications ?? template?.qualifications ?? [],
+    skills: (requisition as any).skills ?? template?.skills ?? [],
+    description: (requisition as any).description ?? template?.description,
+
+    location: requisition.location,
+    openings: requisition.openings,
+    postingDate: requisition.postingDate,
+    expiryDate: requisition.expiryDate,
+    publishStatus: requisition.publishStatus as RequisitionPublishStatus,
+  };
+}
 
   async updateJobRequisition(
     id: string,
@@ -251,6 +257,7 @@ export class RecruitmentService {
         'Job requisition must maintain required job details (location, openings)',
       );
     }
+    
 
     // TODO[SCHEMA]: JobRequisition schema currently lacks title/department/qualification/skill fields required by BR-2.
     // Requirement: REC-003, BR-2
@@ -267,6 +274,17 @@ export class RecruitmentService {
 
     return requisition.save();
   }
+  async updateJobRequisitionStatus(id: string, dto: UpdateRequisitionStatusDto) {
+  const req = await this.jobRequisitionModel.findById(id);
+  if (!req) throw new NotFoundException('Job requisition not found');
+
+  req.publishStatus = dto.publishStatus as any;
+  if (dto.postingDate !== undefined) req.postingDate = dto.postingDate as any;
+  if (dto.expiryDate !== undefined) req.expiryDate = dto.expiryDate as any;
+
+  return req.save();
+}
+
 
   async publishJobRequisition(
     id: string,
@@ -1322,4 +1340,5 @@ export class RecruitmentService {
 
     void message; // placeholder to avoid unused variable linting until integration is wired.
   }
+
 }

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { apiFetch, setToken } from "@/lib/api";
+import { apiFetch, setToken, setUser } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -29,6 +29,7 @@ export default function LoginPage() {
       // backend returns { access_token, user }
       if (data?.access_token) {
         setToken(data.access_token);
+        setUser(data.user);
         router.push("/recruitment/job-templates");
       } else {
         throw new Error("Login succeeded but no access_token returned.");
