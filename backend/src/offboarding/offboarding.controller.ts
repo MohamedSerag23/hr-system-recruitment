@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { AccessRevocationDto } from './dto/access-revocation.dto';
 import { ClearanceChecklistTemplateDto } from './dto/clearance-checklist-template.dto';
 import { ClearanceInstanceDto } from './dto/clearance-instance.dto';
@@ -12,11 +21,21 @@ import { TerminationReviewDetailDto } from './dto/termination-review-detail.dto'
 import { TerminationReviewSummaryDto } from './dto/termination-review-summary.dto';
 import { OffboardingService } from './offboarding.service';
 
+import {
+  JwtAuthGuard,
+  RolesGuard,
+  Permissions,
+  Permission,
+} from '../auth';
+
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('offboarding')
 export class OffboardingController {
   constructor(private readonly offboardingService: OffboardingService) {}
 
-  // OFF-001 – initiate termination review with effective date + reason.
+  // ----- Termination reviews (HR / managers) -----
+
+  @Permissions(Permission.MANAGE_LEAVES)
   @Post('termination-reviews')
   initiateTerminationReview(
     @Body() dto: InitiateTerminationReviewDto,
@@ -24,6 +43,7 @@ export class OffboardingController {
     return this.offboardingService.initiateTerminationReview(dto);
   }
 
+  @Permissions(Permission.MANAGE_LEAVES)
   @Get('termination-reviews/:id')
   getTerminationReviewById(
     @Param('id') id: string,
@@ -31,6 +51,7 @@ export class OffboardingController {
     return this.offboardingService.getTerminationReviewById(id);
   }
 
+  @Permissions(Permission.MANAGE_LEAVES)
   @Get('termination-reviews')
   listPendingTerminationReviews(
     @Query('status') status?: string,
@@ -38,7 +59,10 @@ export class OffboardingController {
     return this.offboardingService.listPendingTerminationReviews(status);
   }
 
-  // OFF-018 – allow employees to submit resignation requests with reasoning.
+  // ----- Resignations (employee + HR) -----
+
+  // Employee can submit; HR can also do it on behalf (MANAGE_LEAVES)
+  @Permissions(Permission.REQUEST_LEAVE, Permission.MANAGE_LEAVES)
   @Post('resignations')
   createResignation(
     @Body() dto: CreateResignationRequestDto,
@@ -46,7 +70,7 @@ export class OffboardingController {
     return this.offboardingService.createResignationRequest(dto);
   }
 
-  // OFF-019 – view a single resignation request status.
+  @Permissions(Permission.REQUEST_LEAVE, Permission.MANAGE_LEAVES)
   @Get('resignations/:id')
   getResignationById(
     @Param('id') id: string,
@@ -54,7 +78,7 @@ export class OffboardingController {
     return this.offboardingService.getResignationRequestById(id);
   }
 
-  // OFF-019 – list all resignation requests for an employee.
+  @Permissions(Permission.REQUEST_LEAVE, Permission.MANAGE_LEAVES)
   @Get('employees/:employeeId/resignations')
   getEmployeeResignations(
     @Param('employeeId') employeeId: string,
@@ -62,7 +86,9 @@ export class OffboardingController {
     return this.offboardingService.getEmployeeResignationRequests(employeeId);
   }
 
-  // OFF-006 – define a reusable clearance checklist template (in-memory placeholder).
+  // ----- Clearance workflows (HR) -----
+
+  @Permissions(Permission.MANAGE_LEAVES)
   @Post('clearance-templates')
   createClearanceChecklistTemplate(
     @Body() dto: ClearanceChecklistTemplateDto,
@@ -70,7 +96,7 @@ export class OffboardingController {
     return this.offboardingService.createClearanceChecklistTemplate(dto);
   }
 
-  // OFF-006 + OFF-010 – instantiate clearance workflow for a termination.
+  @Permissions(Permission.MANAGE_LEAVES)
   @Post('termination/:terminationId/clearance')
   instantiateClearance(
     @Param('terminationId') terminationId: string,
@@ -82,7 +108,7 @@ export class OffboardingController {
     );
   }
 
-  // OFF-010 – fetch clearance for employee.
+  @Permissions(Permission.MANAGE_LEAVES)
   @Get('clearance/employee/:employeeId')
   getClearanceByEmployee(
     @Param('employeeId') employeeId: string,
@@ -90,7 +116,7 @@ export class OffboardingController {
     return this.offboardingService.getClearanceInstanceByEmployee(employeeId);
   }
 
-  // OFF-010 – fetch clearance by instance id.
+  @Permissions(Permission.MANAGE_LEAVES)
   @Get('clearance/:id')
   getClearanceById(
     @Param('id') id: string,
@@ -98,7 +124,7 @@ export class OffboardingController {
     return this.offboardingService.getClearanceInstanceById(id);
   }
 
-  // OFF-010 – update clearance item status and remarks.
+  @Permissions(Permission.MANAGE_LEAVES)
   @Patch('clearance/:instanceId/items/:itemId')
   updateClearanceItem(
     @Param('instanceId') instanceId: string,
@@ -114,7 +140,9 @@ export class OffboardingController {
     );
   }
 
-  // OFF-007 – manual access revocation trigger.
+  // ----- Access revocation (HR / IT) -----
+
+  @Permissions(Permission.MANAGE_LEAVES)
   @Post('access-revocation')
   revokeAccess(@Body() dto: AccessRevocationDto): Promise<void> {
     return this.offboardingService.revokeSystemAccess(
@@ -124,7 +152,9 @@ export class OffboardingController {
     );
   }
 
-  // OFF-013 – preview exit settlement payload before notifying Payroll.
+  // ----- Exit settlement / payroll (HR + Payroll) -----
+
+  @Permissions(Permission.MANAGE_LEAVES, Permission.MANAGE_PAYROLL)
   @Get('settlements/:employeeId/preview')
   getExitSettlementPreview(
     @Param('employeeId') employeeId: string,
@@ -132,12 +162,11 @@ export class OffboardingController {
     return this.offboardingService.buildExitSettlementPreview(employeeId);
   }
 
-  // OFF-013 – trigger Payroll notification for exit settlement and benefits termination.
+  @Permissions(Permission.MANAGE_LEAVES, Permission.MANAGE_PAYROLL)
   @Post('settlements/:employeeId/notify-payroll')
   notifyPayrollForSettlement(
     @Param('employeeId') employeeId: string,
   ): Promise<ExitSettlementNotificationDto> {
     return this.offboardingService.sendExitSettlementNotification(employeeId);
   }
-
 }
