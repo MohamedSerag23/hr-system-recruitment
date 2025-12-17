@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { apiFetch, getUser } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -36,6 +36,7 @@ type ApplicationDetail = {
   status?: string;
   currentStage?: string;
   createdAt?: string;
+  updatedAt?: string;
 };
 
 type OfferDetail = {
@@ -105,6 +106,7 @@ function labelize(v: string) {
 export default function ApplicationDetailsPage() {
   const params = useParams<{ id: string }>();
   const id = params?.id;
+  const router = useRouter();
 
   // Keep the exact values you said your DB expects
   const STATUS_OPTIONS = useMemo(
@@ -180,6 +182,8 @@ export default function ApplicationDetailsPage() {
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
+  const [onboardingSaving, setOnboardingSaving] = useState(false);
+  const [onboardingError, setOnboardingError] = useState<string | null>(null);
 
   const canCreateOffer = useMemo(() => {
     return role === "HR Manager" || role === "HR Employee";
@@ -189,6 +193,7 @@ export default function ApplicationDetailsPage() {
     () => ["onsite", "video", "phone"],
     []
   );
+  const isHired = data?.status === "hired";
 
   useEffect(() => {
     const user = getUser();
@@ -354,6 +359,35 @@ export default function ApplicationDetailsPage() {
       setOfferError(err.message || "Failed to create offer");
     } finally {
       setOfferSaving(false);
+    }
+  }
+
+  async function onStartOnboarding() {
+    if (!id || !data?.candidateId) return;
+    setOnboardingSaving(true);
+    setOnboardingError(null);
+    try {
+      const payload: any = {
+        candidateId: data.candidateId,
+        applicationId: id,
+      };
+      if (offer?._id) payload.offerId = offer._id;
+      if ((data as any)?.updatedAt) payload.startDate = (data as any).updatedAt;
+
+      await apiFetch(`/onboarding/start`, {
+        method: "POST",
+        auth: true,
+        body: JSON.stringify(payload),
+      });
+
+      setToast({ type: "success", message: "Onboarding started" });
+      router.push(`/onboarding/${data.candidateId}`);
+    } catch (err: any) {
+      const message = err?.message || "Failed to start onboarding";
+      setOnboardingError(message);
+      setToast({ type: "error", message });
+    } finally {
+      setOnboardingSaving(false);
     }
   }
 
@@ -1002,6 +1036,46 @@ export default function ApplicationDetailsPage() {
                     </TableBody>
                   </Table>
                 )}
+              </div>
+              <div className="space-y-3 border-t pt-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-base font-semibold">Onboarding</h3>
+                  {data?.candidateId ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => router.push(`/onboarding/${data.candidateId}`)}
+                    >
+                      View Tracker
+                    </Button>
+                  ) : null}
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  Start onboarding once the application is marked hired. This uses the existing
+                  onboarding start endpoint.
+                </p>
+                {onboardingError && (
+                  <p className="text-sm text-red-500">{onboardingError}</p>
+                )}
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button
+                    size="sm"
+                    onClick={onStartOnboarding}
+                    disabled={
+                      onboardingSaving ||
+                      !isHired ||
+                      !data?.candidateId ||
+                      !canCreateOffer
+                    }
+                  >
+                    {onboardingSaving ? "Starting..." : "Start Onboarding"}
+                  </Button>
+                  {!isHired && (
+                    <span className="text-xs text-muted-foreground">
+                      Available when status is hired.
+                    </span>
+                  )}
+                </div>
               </div>
             </>
           )}
