@@ -12,6 +12,7 @@ type NavItem = { label: string; href: string; hrOnly?: boolean };
 const nav: NavItem[] = [
   { label: "Job Templates", href: "/recruitment/job-templates", hrOnly: true },
   { label: "Job Requisitions", href: "/recruitment/job-requisitions", hrOnly: true },
+  { label: "Analytics", href: "/recruitment/analytics", hrOnly: true },
   { label: "Onboarding", href: "/onboarding" },
   { label: "Offboarding", href: "/offboarding" },
 ];

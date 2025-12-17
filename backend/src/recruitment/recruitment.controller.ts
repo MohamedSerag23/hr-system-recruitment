@@ -223,7 +223,7 @@ export class RecruitmentController {
     return this.recruitmentService.getApplicationById(id);
   }
 
-  @Permissions(Permission.MANAGE_RECRUITMENT, Permission.VIEW_APPLICATIONS)
+  @Permissions(Permission.VIEW_APPLICATIONS)
   @Get('applications/:id/interviews')
   getApplicationInterviews(@Param('id') id: string) {
     return this.recruitmentService.getInterviewsByApplicationId(id);
@@ -239,6 +239,12 @@ export class RecruitmentController {
   @Get('applications/:id/offer')
   getApplicationOffer(@Param('id') id: string) {
     return this.recruitmentService.getOfferByApplicationId(id);
+  }
+
+  @Public()
+  @Get('public/applications/:id/interviews')
+  getPublicApplicationInterviews(@Param('id') id: string) {
+    return this.recruitmentService.getInterviewsByApplicationId(id);
   }
 
   @Permissions(Permission.MANAGE_RECRUITMENT, Permission.VIEW_APPLICATIONS)
@@ -302,13 +308,13 @@ export class RecruitmentController {
 
   // -------- Interviews --------
 
-  @Permissions(Permission.MANAGE_RECRUITMENT)
+  @Permissions(Permission.VIEW_APPLICATIONS)
   @Post('interviews')
   scheduleInterview(@Body() dto: ScheduleInterviewDto) {
     return this.recruitmentService.scheduleInterview(dto);
   }
 
-  @Permissions(Permission.MANAGE_RECRUITMENT)
+  @Permissions(Permission.VIEW_APPLICATIONS)
   @Patch('interviews/:id/reschedule')
   rescheduleInterview(
     @Param('id') id: string,
@@ -317,7 +323,7 @@ export class RecruitmentController {
     return this.recruitmentService.rescheduleInterview(id, dto);
   }
 
-  @Permissions(Permission.MANAGE_RECRUITMENT)
+  @Permissions(Permission.VIEW_APPLICATIONS)
   @Post('interviews/:id/feedback')
   submitInterviewFeedback(
     @Param('id') interviewId: string,
@@ -329,13 +335,19 @@ export class RecruitmentController {
     });
   }
 
-  @Permissions(Permission.MANAGE_RECRUITMENT)
+  @Permissions(Permission.VIEW_APPLICATIONS)
   @Post('interviews/:id/assessment')
   recordAssessment(
     @Param('id') interviewId: string,
     @Body() dto: RecordAssessmentDto,
   ) {
     return this.recruitmentService.recordAssessment({ ...dto, interviewId });
+  }
+
+  @Permissions(Permission.VIEW_APPLICATIONS)
+  @Get('interviews/:id/feedback')
+  getInterviewFeedback(@Param('id') interviewId: string) {
+    return this.recruitmentService.getInterviewFeedback(interviewId);
   }
 
   // -------- Offers --------

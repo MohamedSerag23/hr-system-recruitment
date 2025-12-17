@@ -29,7 +29,10 @@ import {
 type ApplicationDetail = {
   _id: string;
   candidateId?: string;
+  candidateName?: string;
+  candidateEmail?: string;
   requisitionId?: string;
+  requisitionTitle?: string;
   status?: string;
   currentStage?: string;
   createdAt?: string;
@@ -69,6 +72,12 @@ type InterviewDetail = {
 };
 
 type ToastMessage = { type: "success" | "error"; message: string };
+type FeedbackDetail = {
+  score?: number;
+  comments?: string;
+  interviewerId?: string;
+  createdAt?: string;
+};
 
 function formatDate(value?: string) {
   if (!value) return "-";
@@ -164,6 +173,10 @@ export default function ApplicationDetailsPage() {
   const [feedbackComments, setFeedbackComments] = useState<string>("");
   const [feedbackSaving, setFeedbackSaving] = useState(false);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
+  const [feedbackLoading, setFeedbackLoading] = useState(false);
+  const [feedbackCache, setFeedbackCache] = useState<
+    Record<string, FeedbackDetail>
+  >({});
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
@@ -464,6 +477,52 @@ export default function ApplicationDetailsPage() {
     setFeedbackComments("");
     setFeedbackError(null);
     setFeedbackOpen(true);
+    if (!interview._id || interview._id.length !== 24) {
+      setFeedbackError("Invalid interview id");
+      setToast({ type: "error", message: "Invalid interview id" });
+      return;
+    }
+
+    const cached = feedbackCache[interview._id];
+    if (cached) {
+      setFeedbackRating(
+        cached.score !== undefined && cached.score !== null
+          ? String(cached.score)
+          : ""
+      );
+      setFeedbackComments(cached.comments || "");
+      return;
+    }
+
+    setFeedbackLoading(true);
+    apiFetch(`/recruitment/interviews/${interview._id}/feedback`, {
+      method: "GET",
+      auth: true,
+    })
+      .then((res) => {
+        if (res) {
+          const detail: FeedbackDetail = {
+            score: res.score,
+            comments: res.comments,
+            interviewerId: res.interviewerId,
+            createdAt: res.createdAt,
+          };
+          setFeedbackCache((prev) => ({ ...prev, [interview._id!]: detail }));
+          setFeedbackRating(
+            detail.score !== undefined && detail.score !== null
+              ? String(detail.score)
+              : ""
+          );
+          setFeedbackComments(detail.comments || "");
+        } else {
+          setFeedbackRating("");
+          setFeedbackComments("");
+        }
+      })
+      .catch((err: any) => {
+        setFeedbackError(err?.message || "Failed to load feedback");
+      })
+      .finally(() => setFeedbackLoading(false));
   };
 
   const onSubmitFeedback = async (e: React.FormEvent) => {
@@ -473,10 +532,16 @@ export default function ApplicationDetailsPage() {
       setFeedbackError("Missing user ID for submission.");
       return;
     }
+    if (!feedbackTarget._id || feedbackTarget._id.length !== 24) {
+      setFeedbackError("Invalid interview id");
+      setToast({ type: "error", message: "Invalid interview id" });
+      return;
+    }
     setFeedbackSaving(true);
     setFeedbackError(null);
     try {
       const payload: any = {
+        interviewId: feedbackTarget._id,
         submittedBy: userId,
       };
       if (feedbackRating.trim()) {
@@ -495,6 +560,13 @@ export default function ApplicationDetailsPage() {
       setToast({ type: "success", message: "Feedback submitted" });
       setFeedbackOpen(false);
       setFeedbackTarget(null);
+      setFeedbackCache((prev) => ({
+        ...prev,
+        [feedbackTarget._id]: {
+          score: payload.overallRating,
+          comments: payload.comments,
+        },
+      }));
       await loadInterviews();
     } catch (err: any) {
       setFeedbackError(err.message || "Failed to submit feedback");
@@ -532,19 +604,26 @@ export default function ApplicationDetailsPage() {
                   <b>Application ID:</b> {data._id}
                 </div>
 
-                <div>
-                  <b>Requisition:</b>{" "}
-                  <Link
-                    href={`/recruitment/job-requisitions/${data.requisitionId}/preview`}
-                    className="text-blue-600 hover:underline"
-                  >
-                    {data.requisitionId || "-"}
-                  </Link>
-                </div>
+              <div>
+                <b>Requisition:</b>{" "}
+                <Link
+                  href={`/recruitment/job-requisitions/${data.requisitionId}/preview`}
+                  className="text-blue-600 hover:underline"
+                >
+                  {data.requisitionTitle || data.requisitionId || "-"}
+                </Link>
+              </div>
 
-                <div>
-                  <b>Candidate:</b> {data.candidateId || "-"}
-                </div>
+              <div>
+                <b>Candidate:</b>{" "}
+                {data.candidateName || data.candidateEmail || data.candidateId || "-"}
+                {data.candidateEmail && data.candidateName ? (
+                  <span className="text-xs text-muted-foreground">
+                    {" "}
+                    ({data.candidateEmail})
+                  </span>
+                ) : null}
+              </div>
 
                 <div>
                   <b>Status / Stage:</b> {data.status || "-"}
@@ -879,9 +958,16 @@ export default function ApplicationDetailsPage() {
                             {interview.status ? labelize(interview.status) : "-"}
                           </TableCell>
                           <TableCell>
-                            {interview.candidateFeedback || interview.feedbackId
-                              ? interview.candidateFeedback || "Feedback recorded"
-                              : "-"}
+                            {feedbackCache[interview._id || ""]?.score !==
+                            undefined ? (
+                              <span>
+                                Rating: {feedbackCache[interview._id || ""]?.score}
+                              </span>
+                            ) : interview.candidateFeedback || interview.feedbackId ? (
+                              interview.candidateFeedback || "Feedback recorded"
+                            ) : (
+                              "-"
+                            )}
                           </TableCell>
                           {canManageInterviews && (
                             <TableCell className="space-x-2 text-right">
@@ -897,7 +983,7 @@ export default function ApplicationDetailsPage() {
                                 variant="outline"
                                 onClick={() => openFeedbackDialog(interview)}
                               >
-                                Add Feedback
+                                Add/Edit Feedback
                               </Button>
                             </TableCell>
                           )}
@@ -999,6 +1085,23 @@ export default function ApplicationDetailsPage() {
             {feedbackError && (
               <p className="text-sm text-red-500">{feedbackError}</p>
             )}
+            {feedbackLoading ? (
+              <p className="text-sm text-muted-foreground">Loading feedback...</p>
+            ) : feedbackTarget?._id &&
+              feedbackCache[feedbackTarget._id] &&
+              (feedbackCache[feedbackTarget._id].score !== undefined ||
+                feedbackCache[feedbackTarget._id].comments) ? (
+              <div className="rounded-md border p-3 text-sm bg-muted/30">
+                <div>
+                  <b>Current Rating:</b>{" "}
+                  {feedbackCache[feedbackTarget._id].score ?? "-"}
+                </div>
+                <div className="mt-1">
+                  <b>Current Comments:</b>{" "}
+                  {feedbackCache[feedbackTarget._id].comments || "-"}
+                </div>
+              </div>
+            ) : null}
             <div className="space-y-2">
               <Label htmlFor="feedback-rating">Overall Rating</Label>
               <Input
@@ -1010,10 +1113,12 @@ export default function ApplicationDetailsPage() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="feedback-comments">Comments</Label>
-              <Input
+              <textarea
                 id="feedback-comments"
+                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
                 value={feedbackComments}
                 onChange={(e) => setFeedbackComments(e.target.value)}
+                rows={4}
               />
             </div>
             <DialogFooter>

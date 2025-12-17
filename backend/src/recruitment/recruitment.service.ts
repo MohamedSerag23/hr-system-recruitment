@@ -616,7 +616,13 @@ export class RecruitmentService {
   }
 
   async getApplicationStageHistory(id: string): Promise<ApplicationStatusHistory[]> {
-    const application = await this.applicationModel.findById(id).lean();
+    const application = await this.applicationModel
+      .findById(id)
+      .populate([
+        { path: 'candidateId', select: 'name email' },
+        { path: 'requisitionId', select: 'title' },
+      ])
+      .lean();
     if (!application) {
       throw new NotFoundException('Application not found');
     }
@@ -647,8 +653,15 @@ export class RecruitmentService {
 
     return {
       _id: application._id.toString(),
-      candidateId: application.candidateId?.toString?.(),
-      requisitionId: application.requisitionId?.toString?.(),
+      candidateId:
+        (application as any).candidateId?._id?.toString?.() ??
+        application.candidateId?.toString?.(),
+      candidateName: (application as any).candidateId?.name,
+      candidateEmail: (application as any).candidateId?.email,
+      requisitionId:
+        (application as any).requisitionId?._id?.toString?.() ??
+        application.requisitionId?.toString?.(),
+      requisitionTitle: (application as any).requisitionId?.title,
       status: application.status,
       currentStage: application.currentStage,
       createdAt: (application as any).createdAt,
@@ -700,13 +713,24 @@ export class RecruitmentService {
 
     const applications = await this.applicationModel
       .find(query)
+      .populate([
+        { path: 'candidateId', select: 'name email' },
+        { path: 'requisitionId', select: 'title' },
+      ])
       .sort({ createdAt: -1 })
       .lean();
 
     return applications.map((application) => ({
       _id: application._id.toString(),
-      candidateId: application.candidateId?.toString?.(),
-      requisitionId: application.requisitionId?.toString?.(),
+      candidateId:
+        (application as any).candidateId?._id?.toString?.() ??
+        application.candidateId?.toString?.(),
+      candidateName: (application as any).candidateId?.name,
+      candidateEmail: (application as any).candidateId?.email,
+      requisitionId:
+        (application as any).requisitionId?._id?.toString?.() ??
+        application.requisitionId?.toString?.(),
+      requisitionTitle: (application as any).requisitionId?.title,
       status: application.status,
       currentStage: application.currentStage,
       createdAt: (application as any).createdAt,
@@ -981,6 +1005,29 @@ export class RecruitmentService {
     // TODO[SCHEMA]: criteriaScores are captured in DTO but not persisted due to schema limitations.
 
     return assessment;
+  }
+
+  async getInterviewFeedback(interviewId: string) {
+    if (!Types.ObjectId.isValid(interviewId)) {
+      throw new BadRequestException('Invalid interview id');
+    }
+
+    const assessment = await this.assessmentResultModel
+      .findOne({ interviewId: new Types.ObjectId(interviewId) })
+      .lean();
+
+    if (!assessment) {
+      return null;
+    }
+
+    return {
+      _id: assessment._id.toString(),
+      interviewId: (assessment as any).interviewId?.toString?.(),
+      interviewerId: (assessment as any).interviewerId?.toString?.(),
+      score: assessment.score,
+      comments: assessment.comments,
+      createdAt: (assessment as any).createdAt,
+    };
   }
 
   async getAssessmentFormForRole(): Promise<AssessmentFormConfigDto> {

@@ -33,10 +33,31 @@ type OfferRow = {
   createdAt?: string;
 };
 
+type InterviewRow = {
+  _id: string;
+  applicationId?: string;
+  stage?: string;
+  scheduledDate?: string;
+  method?: string;
+  panel?: string[];
+  calendarEventId?: string;
+  videoLink?: string;
+  status?: string;
+  feedbackId?: string;
+  candidateFeedback?: string;
+  createdAt?: string;
+};
+
 function formatDate(value?: string) {
   if (!value) return "-";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "-" : date.toLocaleDateString();
+}
+
+function formatDateTime(value?: string) {
+  if (!value) return "-";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "-" : date.toLocaleString();
 }
 
 function labelize(v?: string) {
@@ -58,6 +79,9 @@ export default function CandidateApplicationDetailPage() {
   const [offerLoading, setOfferLoading] = useState(false);
   const [offerSaving, setOfferSaving] = useState(false);
   const [offerSuccess, setOfferSuccess] = useState<string | null>(null);
+  const [interviews, setInterviews] = useState<InterviewRow[]>([]);
+  const [interviewsLoading, setInterviewsLoading] = useState(false);
+  const [interviewsError, setInterviewsError] = useState<string | null>(null);
 
   const candidateId = useMemo(() => {
     if (!user) return null;
@@ -122,6 +146,33 @@ export default function CandidateApplicationDetailPage() {
     };
 
     loadOffer();
+  }, [id]);
+
+  useEffect(() => {
+    const loadInterviews = async () => {
+      if (!id) return;
+      setInterviewsLoading(true);
+      setInterviewsError(null);
+      try {
+        const res = await apiFetch(
+          `/recruitment/public/applications/${id}/interviews`,
+          {
+            method: "GET",
+            auth: false,
+          }
+        );
+        setInterviews(Array.isArray(res) ? res : []);
+      } catch (e: any) {
+        setInterviews([]);
+        if (e?.message && !`${e.message}`.toLowerCase().includes("not found")) {
+          setInterviewsError(e.message);
+        }
+      } finally {
+        setInterviewsLoading(false);
+      }
+    };
+
+    loadInterviews();
   }, [id]);
 
   async function respondToOffer(response: "accepted" | "rejected") {
@@ -239,6 +290,62 @@ export default function CandidateApplicationDetailPage() {
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">No offer yet.</p>
+          )}
+        </div>
+
+        <div className="mt-4 space-y-2">
+          <h3 className="text-base font-semibold">Interviews</h3>
+          {interviewsError && (
+            <p className="text-sm text-red-500">{interviewsError}</p>
+          )}
+          {interviewsLoading ? (
+            <p className="text-sm text-muted-foreground">Loading interviews...</p>
+          ) : interviews.length ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-muted-foreground">
+                    <th className="py-1 pr-3">Stage</th>
+                    <th className="py-1 pr-3">Scheduled</th>
+                    <th className="py-1 pr-3">Method</th>
+                    <th className="py-1 pr-3">Status</th>
+                    <th className="py-1 pr-3">Feedback</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {interviews.map((int) => (
+                    <tr key={int._id} className="border-t">
+                      <td className="py-2 pr-3 capitalize">
+                        {labelize(int.stage) || "-"}
+                      </td>
+                      <td className="py-2 pr-3">{formatDateTime(int.scheduledDate)}</td>
+                      <td className="py-2 pr-3 capitalize">
+                        {labelize(int.method)}
+                        {int.videoLink && (
+                          <div className="text-xs text-muted-foreground break-all">
+                            {int.videoLink}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2 pr-3 capitalize">
+                        {labelize(int.status) || "-"}
+                      </td>
+                      <td className="py-2 pr-3">
+                        {int.candidateFeedback ||
+                        int.feedbackId ||
+                        int.calendarEventId
+                          ? int.candidateFeedback || "Feedback recorded"
+                          : "-"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No interviews scheduled yet.
+            </p>
           )}
         </div>
       </CardContent>
