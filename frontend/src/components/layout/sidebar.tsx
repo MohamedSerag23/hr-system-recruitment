@@ -2,14 +2,17 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { clearToken, clearUser } from "@/lib/api";
+import { useEffect, useState } from "react";
+import { clearToken, clearUser, getUser } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 
-const nav = [
-  { label: "Job Templates", href: "/recruitment/job-templates" },
-  { label: "Job Requisitions", href: "/recruitment/job-requisitions" },
+type NavItem = { label: string; href: string; hrOnly?: boolean };
 
+const nav: NavItem[] = [
+  { label: "Job Templates", href: "/recruitment/job-templates", hrOnly: true },
+  { label: "Job Requisitions", href: "/recruitment/job-requisitions", hrOnly: true },
+  { label: "Analytics", href: "/recruitment/analytics", hrOnly: true },
   { label: "Onboarding", href: "/onboarding" },
   { label: "Offboarding", href: "/offboarding" },
 ];
@@ -17,12 +20,20 @@ const nav = [
 export default function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
+  const [role, setRole] = useState<string | null>(null);
+
+  useEffect(() => {
+    const user = getUser();
+    setRole(user?.role ?? null);
+  }, []);
+
+  const canSeeHr = role === "HR Manager" || role === "HR Employee";
 
   function logout() {
-  clearToken();
-  clearUser();
-  router.replace("/login");
-}
+    clearToken();
+    clearUser();
+    router.replace("/login");
+  }
 
   return (
     <aside className="w-64 border-r bg-background p-4 flex flex-col">
@@ -32,23 +43,25 @@ export default function Sidebar() {
       <Separator className="my-4" />
 
       <nav className="flex flex-col gap-1">
-        {nav.map((item) => {
-          const active = pathname.startsWith(item.href);
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={[
-                "rounded-md px-3 py-2 text-sm transition",
-                active
-                  ? "bg-muted font-medium"
-                  : "hover:bg-muted/60 text-muted-foreground hover:text-foreground",
-              ].join(" ")}
-            >
-              {item.label}
-            </Link>
-          );
-        })}
+        {nav
+          .filter((item) => !item.hrOnly || canSeeHr)
+          .map((item) => {
+            const active = pathname.startsWith(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={[
+                  "rounded-md px-3 py-2 text-sm transition",
+                  active
+                    ? "bg-muted font-medium"
+                    : "hover:bg-muted/60 text-muted-foreground hover:text-foreground",
+                ].join(" ")}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
       </nav>
 
       <div className="mt-auto pt-4">

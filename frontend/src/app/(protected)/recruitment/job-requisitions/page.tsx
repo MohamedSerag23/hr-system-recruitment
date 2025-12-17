@@ -37,7 +37,7 @@ export default function JobRequisitionsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // ✅ IMPORTANT: role must be loaded on client only to avoid hydration mismatch
+  // ƒ?? IMPORTANT: role must be loaded on client only to avoid hydration mismatch
   const [role, setRole] = useState<string | null>(null);
 
   useEffect(() => {
@@ -87,19 +87,25 @@ export default function JobRequisitionsPage() {
     }
   }
 
-
-
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle>Job Requisitions</CardTitle>
 
-        {/* ✅ Only show after role is loaded (prevents hydration mismatch) */}
-        {role !== null && canCreateReq && (
-          <Button asChild>
-            <Link href="/recruitment/job-requisitions/new">New Requisition</Link>
-          </Button>
-        )}
+        <div className="flex items-center gap-2">
+          {role !== null && (
+            <Button asChild variant="outline">
+              <Link href="/recruitment/applications">Applications</Link>
+            </Button>
+          )}
+
+          {/* ƒ?? Only show after role is loaded (prevents hydration mismatch) */}
+          {role !== null && canCreateReq && (
+            <Button asChild>
+              <Link href="/recruitment/job-requisitions/new">New Requisition</Link>
+            </Button>
+          )}
+        </div>
       </CardHeader>
 
       <CardContent>
@@ -203,4 +209,3 @@ export default function JobRequisitionsPage() {
     </Card>
   );
 }
-
