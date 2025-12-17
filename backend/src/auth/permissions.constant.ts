@@ -55,6 +55,8 @@ export const ROLE_PERMISSIONS: Record<SystemRole, Permission[]> = {
     Permission.APPROVE_PAYROLL,
 
     // Recruitment (Manager)
+    Permission.MANAGE_RECRUITMENT,
+    Permission.VIEW_APPLICATIONS,
     Permission.VIEW_RECRUITMENT,
     Permission.MANAGE_JOB_TEMPLATES,
     Permission.CREATE_JOB_REQUISITION,

@@ -90,6 +90,18 @@ export class RecruitmentController {
     return this.recruitmentService.createJobRequisition(dto);
   }
 
+  @Public()
+  @Get('public/job-requisitions')
+  getPublishedJobRequisitions() {
+    return this.recruitmentService.getPublishedJobRequisitions();
+  }
+
+  @Public()
+  @Get('public/job-requisitions/:id')
+  getPublishedJobRequisitionById(@Param('id') id: string) {
+    return this.recruitmentService.getPublishedJobRequisitionById(id);
+  }
+
   @Permissions(Permission.VIEW_RECRUITMENT)
   @Get('job-requisitions')
   listRequisitions(@Query() filter: JobRequisitionFiltersDto) {
@@ -208,7 +220,40 @@ export class RecruitmentController {
   @Permissions(Permission.MANAGE_RECRUITMENT, Permission.VIEW_APPLICATIONS)
   @Get('applications/:id')
   getApplication(@Param('id') id: string) {
-    return this.recruitmentService.getApplication(id);
+    return this.recruitmentService.getApplicationById(id);
+  }
+
+  @Permissions(Permission.MANAGE_RECRUITMENT, Permission.VIEW_APPLICATIONS)
+  @Get('applications/:id/interviews')
+  getApplicationInterviews(@Param('id') id: string) {
+    return this.recruitmentService.getInterviewsByApplicationId(id);
+  }
+
+  @Public()
+  @Get('public/applications/:id/offer')
+  getPublicApplicationOffer(@Param('id') id: string) {
+    return this.recruitmentService.getOfferByApplicationId(id);
+  }
+
+  @Permissions(Permission.MANAGE_RECRUITMENT, Permission.VIEW_APPLICATIONS)
+  @Get('applications/:id/offer')
+  getApplicationOffer(@Param('id') id: string) {
+    return this.recruitmentService.getOfferByApplicationId(id);
+  }
+
+  @Permissions(Permission.MANAGE_RECRUITMENT, Permission.VIEW_APPLICATIONS)
+  @Patch('applications/:id')
+  updateApplication(
+    @Param('id') id: string,
+    @Body() dto: { status?: string; currentStage?: string },
+  ) {
+    return this.recruitmentService.updateApplication(id, dto);
+  }
+
+  @Permissions(Permission.MANAGE_RECRUITMENT, Permission.VIEW_APPLICATIONS)
+  @Get('applications')
+  listApplications(@Query('requisitionId') requisitionId?: string) {
+    return this.recruitmentService.getApplications({ requisitionId });
   }
 
   @Permissions(Permission.MANAGE_RECRUITMENT, Permission.VIEW_APPLICATIONS)
@@ -217,6 +262,12 @@ export class RecruitmentController {
     @Param('candidateId') candidateId: string,
   ): Promise<CandidateApplicationStatusDto[]> {
     return this.recruitmentService.getCandidateApplicationsWithStatus(candidateId);
+  }
+
+  @Public()
+  @Get('public/candidates/:candidateId/applications')
+  getPublicCandidateApplications(@Param('candidateId') candidateId: string) {
+    return this.recruitmentService.getPublicCandidateApplications(candidateId);
   }
 
   @Permissions(Permission.MANAGE_RECRUITMENT, Permission.VIEW_APPLICATIONS)

@@ -30,7 +30,14 @@ export default function LoginPage() {
       if (data?.access_token) {
         setToken(data.access_token);
         setUser(data.user);
-        router.push("/recruitment/job-templates");
+        const role = data?.user?.role;
+        if (role === "HR Manager" || role === "HR Employee") {
+          router.push("/recruitment/job-templates");
+        } else if (role === "Job Candidate") {
+          router.push("/careers/jobs");
+        } else {
+          router.push("/");
+        }
       } else {
         throw new Error("Login succeeded but no access_token returned.");
       }

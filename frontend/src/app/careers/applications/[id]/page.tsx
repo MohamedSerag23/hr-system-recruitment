@@ -1,0 +1,247 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { apiFetch, getUser, type AuthUser } from "@/lib/api";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+
+type ApplicationRow = {
+  _id: string;
+  requisitionId: string;
+  status?: string;
+  stage?: string;
+  createdAt?: string;
+};
+
+type OfferRow = {
+  _id: string;
+  applicationId?: string;
+  candidateId?: string;
+  hrEmployeeId?: string;
+  grossSalary?: number;
+  signingBonus?: number;
+  benefits?: string[];
+  conditions?: string;
+  insurances?: string;
+  content?: string;
+  role?: string;
+  deadline?: string;
+  applicantResponse?: string;
+  finalStatus?: string;
+  createdAt?: string;
+};
+
+function formatDate(value?: string) {
+  if (!value) return "-";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "-" : date.toLocaleDateString();
+}
+
+function labelize(v?: string) {
+  if (!v) return "-";
+  return v.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+export default function CandidateApplicationDetailPage() {
+  const params = useParams<{ id: string }>();
+  const id = params?.id;
+  const router = useRouter();
+
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [app, setApp] = useState<ApplicationRow | null>(null);
+  const [offer, setOffer] = useState<OfferRow | null>(null);
+  const [offerError, setOfferError] = useState<string | null>(null);
+  const [offerLoading, setOfferLoading] = useState(false);
+  const [offerSaving, setOfferSaving] = useState(false);
+  const [offerSuccess, setOfferSuccess] = useState<string | null>(null);
+
+  const candidateId = useMemo(() => {
+    if (!user) return null;
+    return user.employeeId || user.userId;
+  }, [user]);
+
+  useEffect(() => {
+    const u = getUser();
+    if (!u) {
+      router.replace("/login");
+      return;
+    }
+    setUser(u);
+  }, [router]);
+
+  useEffect(() => {
+    const load = async () => {
+      if (!candidateId || !id) return;
+      setLoading(true);
+      setError(null);
+      try {
+        const data = await apiFetch(
+          `/recruitment/public/candidates/${candidateId}/applications`,
+          { method: "GET", auth: false }
+        );
+        const list: ApplicationRow[] = Array.isArray(data) ? data : [];
+        const found = list.find((item) => item._id === id) || null;
+        setApp(found);
+        if (!found) {
+          setError("Application not found");
+        }
+      } catch (e: any) {
+        setError(e.message || "Failed to load application");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    load();
+  }, [candidateId, id]);
+
+  useEffect(() => {
+    const loadOffer = async () => {
+      if (!id) return;
+      setOfferLoading(true);
+      setOfferError(null);
+      try {
+        const res = await apiFetch(`/recruitment/public/applications/${id}/offer`, {
+          method: "GET",
+          auth: false,
+        });
+        setOffer(res ?? null);
+      } catch (e: any) {
+        // absence is fine; log only real errors
+        setOffer(null);
+        if (e?.message && !`${e.message}`.toLowerCase().includes("not found")) {
+          setOfferError(e.message);
+        }
+      } finally {
+        setOfferLoading(false);
+      }
+    };
+
+    loadOffer();
+  }, [id]);
+
+  async function respondToOffer(response: "accepted" | "rejected") {
+    if (!offer?._id) return;
+    setOfferSaving(true);
+    setOfferError(null);
+    setOfferSuccess(null);
+    try {
+      await apiFetch(`/recruitment/offers/${offer._id}/respond`, {
+        method: "POST",
+        auth: false,
+        body: JSON.stringify({ applicantResponse: response }),
+      });
+      setOfferSuccess(`Offer ${response}.`);
+      // refetch offer to reflect updated status
+      const refreshed = await apiFetch(
+        `/recruitment/public/applications/${id}/offer`,
+        { method: "GET", auth: false }
+      );
+      setOffer(refreshed ?? null);
+    } catch (e: any) {
+      setOfferError(e.message || "Failed to respond to offer");
+    } finally {
+      setOfferSaving(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader className="flex items-center justify-between">
+        <CardTitle>My Application</CardTitle>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" asChild>
+            <Link href="/careers/applications">Back to My Applications</Link>
+          </Button>
+          {app?.requisitionId && (
+            <Button variant="outline" asChild>
+              <Link href={`/careers/jobs/${app.requisitionId}`}>View Job</Link>
+            </Button>
+          )}
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {error && <p className="text-sm text-red-500">{error}</p>}
+        {!error && loading && (
+          <p className="text-sm text-muted-foreground">Loading...</p>
+        )}
+        {!error && !loading && app && (
+          <div className="space-y-2 text-sm">
+            <div>
+              <b>Application ID:</b> {app._id}
+            </div>
+            <div>
+              <b>Status:</b> {labelize(app.status)}
+            </div>
+            <div>
+              <b>Stage:</b> {labelize(app.stage)}
+            </div>
+            <div>
+              <b>Applied:</b> {formatDate(app.createdAt)}
+            </div>
+            <div>
+              <b>Requisition:</b> {app.requisitionId || "-"}
+            </div>
+          </div>
+        )}
+
+        <div className="mt-4 space-y-2">
+          <h3 className="text-base font-semibold">Offer</h3>
+          {offerError && <p className="text-sm text-red-500">{offerError}</p>}
+          {offerSuccess && <p className="text-sm text-green-600">{offerSuccess}</p>}
+          {offerLoading ? (
+            <p className="text-sm text-muted-foreground">Loading offer...</p>
+          ) : offer ? (
+            <div className="space-y-2 rounded-md border p-3 text-sm">
+              <div>
+                <b>Offer ID:</b> {offer._id}
+              </div>
+              <div>
+                <b>Gross Salary:</b>{" "}
+                {offer.grossSalary !== undefined ? offer.grossSalary : "-"}
+              </div>
+              <div>
+                <b>Signing Bonus:</b>{" "}
+                {offer.signingBonus !== undefined ? offer.signingBonus : "-"}
+              </div>
+              <div>
+                <b>Role:</b> {offer.role || "-"}
+              </div>
+              <div>
+                <b>Deadline:</b> {formatDate(offer.deadline)}
+              </div>
+              <div>
+                <b>Status:</b>{" "}
+                {labelize(offer.finalStatus || offer.applicantResponse || "pending")}
+              </div>
+              <div className="flex gap-2 pt-2">
+                <Button
+                  variant="default"
+                  size="sm"
+                  disabled={offerSaving || offer.applicantResponse === "accepted"}
+                  onClick={() => respondToOffer("accepted")}
+                >
+                  {offerSaving ? "Saving..." : "Accept"}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={offerSaving || offer.applicantResponse === "rejected"}
+                  onClick={() => respondToOffer("rejected")}
+                >
+                  {offerSaving ? "Saving..." : "Reject"}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">No offer yet.</p>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}

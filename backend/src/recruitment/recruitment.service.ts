@@ -66,10 +66,10 @@ import { UpdateRequisitionStatusDto } from './dto/update-requisition-status.dto'
 @Injectable()
 export class RecruitmentService {
   constructor(
-    @InjectModel(JobTemplate.name)
-    private readonly jobTemplateModel: Model<JobTemplateDocument>,
-    @InjectModel(JobRequisition.name)
-    private readonly jobRequisitionModel: Model<JobRequisitionDocument>,
+  @InjectModel(JobTemplate.name)
+  private readonly jobTemplateModel: Model<JobTemplateDocument>,
+  @InjectModel(JobRequisition.name)
+  private readonly jobRequisitionModel: Model<JobRequisitionDocument>,
     @InjectModel(Application.name)
     private readonly applicationModel: Model<ApplicationDocument>,
     @InjectModel(ApplicationStatusHistory.name)
@@ -191,6 +191,43 @@ export class RecruitmentService {
     }
 
     return this.jobRequisitionModel.find(query).lean();
+  }
+
+  async getPublishedJobRequisitions() {
+    const requisitions = await this.jobRequisitionModel
+      .find({ publishStatus: RequisitionPublishStatus.PUBLISHED as any })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    return requisitions.map((requisition) => ({
+      _id: requisition._id,
+      requisitionId: requisition.requisitionId,
+      location: requisition.location,
+      openings: requisition.openings,
+      postingDate: (requisition as any).postingDate,
+      expiryDate: (requisition as any).expiryDate,
+      title: (requisition as any).title ?? undefined,
+      department: (requisition as any).department ?? undefined,
+    }));
+  }
+
+  async getPublishedJobRequisitionById(id: string) {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new BadRequestException('Invalid requisition id');
+    }
+
+    const requisition = await this.jobRequisitionModel
+      .findOne({
+        _id: new Types.ObjectId(id),
+        publishStatus: RequisitionPublishStatus.PUBLISHED as any,
+      })
+      .lean();
+
+    if (!requisition) {
+      throw new NotFoundException('Job requisition not found');
+    }
+
+    return requisition;
   }
 
   async getJobRequisitionById(id: string): Promise<JobRequisition> {
@@ -598,9 +635,172 @@ export class RecruitmentService {
     return application;
   }
 
+  async getApplicationById(id: string) {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new BadRequestException('Invalid application id');
+    }
+
+    const application = await this.applicationModel.findById(id).lean();
+    if (!application) {
+      throw new NotFoundException('Application not found');
+    }
+
+    return {
+      _id: application._id.toString(),
+      candidateId: application.candidateId?.toString?.(),
+      requisitionId: application.requisitionId?.toString?.(),
+      status: application.status,
+      currentStage: application.currentStage,
+      createdAt: (application as any).createdAt,
+    };
+  }
+
+  async updateApplication(
+    id: string,
+    dto: { status?: string; currentStage?: string },
+  ) {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new BadRequestException('Invalid application id');
+    }
+
+    const application = await this.applicationModel.findById(id);
+    if (!application) {
+      throw new NotFoundException('Application not found');
+    }
+
+    if (dto.status !== undefined) {
+      (application as any).status = dto.status;
+    }
+    if (dto.currentStage !== undefined) {
+      (application as any).currentStage = dto.currentStage;
+    }
+
+    const saved = await application.save();
+    return {
+      _id: saved._id.toString(),
+      candidateId: (saved as any).candidateId?.toString?.(),
+      requisitionId: (saved as any).requisitionId?.toString?.(),
+      status: (saved as any).status,
+      currentStage: (saved as any).currentStage,
+      createdAt: (saved as any).createdAt,
+    };
+  }
+
   /**
    * Candidate-facing status views
    */
+  async getApplications(filter?: { requisitionId?: string }) {
+    const query: FilterQuery<ApplicationDocument> = {};
+    if (filter?.requisitionId) {
+      if (!Types.ObjectId.isValid(filter.requisitionId)) {
+        throw new BadRequestException('Invalid requisition id');
+      }
+      query.requisitionId = new Types.ObjectId(filter.requisitionId);
+    }
+
+    const applications = await this.applicationModel
+      .find(query)
+      .sort({ createdAt: -1 })
+      .lean();
+
+    return applications.map((application) => ({
+      _id: application._id.toString(),
+      candidateId: application.candidateId?.toString?.(),
+      requisitionId: application.requisitionId?.toString?.(),
+      status: application.status,
+      currentStage: application.currentStage,
+      createdAt: (application as any).createdAt,
+    }));
+  }
+
+  async getInterviewsByApplicationId(applicationId: string) {
+    if (!Types.ObjectId.isValid(applicationId)) {
+      throw new BadRequestException('Invalid application id');
+    }
+
+    const interviews = await this.interviewModel
+      .find({ applicationId: new Types.ObjectId(applicationId) })
+      .sort({ scheduledDate: 1 })
+      .lean();
+
+    return interviews.map((interview) => ({
+      _id: interview._id.toString(),
+      applicationId: (interview as any).applicationId?.toString?.(),
+      stage: interview.stage,
+      scheduledDate: (interview as any).scheduledDate,
+      method: (interview as any).method,
+      panel: (interview as any).panel?.map?.((p: any) => p.toString?.()) ?? [],
+      calendarEventId: (interview as any).calendarEventId,
+      videoLink: (interview as any).videoLink,
+      status: (interview as any).status,
+      feedbackId: (interview as any).feedbackId?.toString?.(),
+      candidateFeedback: (interview as any).candidateFeedback,
+      createdAt: (interview as any).createdAt,
+    }));
+  }
+
+  async getOfferByApplicationId(applicationId: string) {
+    if (!Types.ObjectId.isValid(applicationId)) {
+      throw new BadRequestException('Invalid application id');
+    }
+
+    const offer = await this.offerModel
+      .findOne({ applicationId: new Types.ObjectId(applicationId) })
+      .lean();
+
+    if (!offer) {
+      return null;
+    }
+
+    return {
+      _id: offer._id.toString(),
+      applicationId: (offer as any).applicationId?.toString?.(),
+      candidateId: (offer as any).candidateId?.toString?.(),
+      hrEmployeeId: (offer as any).hrEmployeeId?.toString?.(),
+      grossSalary: (offer as any).grossSalary,
+      signingBonus: (offer as any).signingBonus,
+      benefits: (offer as any).benefits,
+      conditions: (offer as any).conditions,
+      insurances: (offer as any).insurances,
+      content: (offer as any).content,
+      role: (offer as any).role,
+      deadline: (offer as any).deadline,
+      applicantResponse: (offer as any).applicantResponse,
+      finalStatus: (offer as any).finalStatus,
+      createdAt: (offer as any).createdAt,
+    };
+  }
+
+  async getPublicCandidateApplications(
+    candidateId: string,
+  ): Promise<
+    {
+      _id: string;
+      requisitionId: string;
+      status?: ApplicationStatus;
+      stage?: ApplicationStage;
+      createdAt?: Date | string;
+    }[]
+  > {
+    if (!Types.ObjectId.isValid(candidateId)) {
+      throw new BadRequestException('Invalid candidate id');
+    }
+
+    const candidateObjectId = new Types.ObjectId(candidateId);
+    const applications = await this.applicationModel
+      .find({ candidateId: candidateObjectId })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    return applications.map((application) => ({
+      _id: application._id.toString(),
+      requisitionId: application.requisitionId.toString(),
+      status: application.status,
+      stage: application.currentStage,
+      createdAt: (application as any).createdAt,
+    }));
+  }
+
   async getCandidateApplicationsWithStatus(
     candidateId: string,
   ): Promise<CandidateApplicationStatusDto[]> {
