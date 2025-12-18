@@ -167,10 +167,11 @@ export default function OffboardingDetailPage() {
     [termination?.id, resignation?.id]
   );
 
-  const statusOptions = useMemo(() => {
-    const statuses = clearance?.items?.map((i) => i.status).filter(Boolean) || [];
-    return Array.from(new Set(statuses));
-  }, [clearance]);
+const STATUS_OPTIONS = [
+  { value: "pending", label: "Pending" },
+  { value: "approved", label: "Cleared" },
+  { value: "rejected", label: "Blocked" },
+];
 
   const showToast = (next: { type: "success" | "error"; message: string }) => {
     setToast(next);
@@ -387,13 +388,13 @@ export default function OffboardingDetailPage() {
 
   const handleSubmitTermination = async () => {
     if (!employeeId) return;
-    if (!terminationForm.effectiveDate || !terminationForm.contractId || !terminationForm.reasonDescription) {
-      setTerminationError("effectiveDate, contractId, and reasonDescription are required.");
+    if (!terminationForm.effectiveDate || !terminationForm.reasonDescription) {
+      setTerminationError("effectiveDate and reasonDescription are required.");
       return;
     }
     setTerminationSaving(true);
     setTerminationError(null);
-    const payload = {
+    const payload: any = {
       employeeId: terminationForm.employeeId,
       requestedById: terminationForm.requestedById,
       effectiveDate: terminationForm.effectiveDate,
@@ -403,6 +404,9 @@ export default function OffboardingDetailPage() {
       performanceRecordId: terminationForm.performanceRecordId || undefined,
       initiator: terminationForm.initiator || undefined,
     };
+    if (!payload.contractId || payload.contractId.trim() === "") {
+      delete payload.contractId;
+    }
     try {
       await apiFetch("/offboarding/termination-reviews", {
         method: "POST",
@@ -597,7 +601,11 @@ export default function OffboardingDetailPage() {
                           {item.label || "-"}
                         </TableCell>
                         <TableCell className="text-sm">
-                          <Badge variant="secondary">{item.status}</Badge>
+                          <Badge variant="secondary">
+                            {STATUS_OPTIONS.find((o) => o.value === item.status)?.label ||
+                              item.status ||
+                              "-"}
+                          </Badge>
                         </TableCell>
                         <TableCell className="text-sm">
                           {item.remarks || "-"}
@@ -780,23 +788,22 @@ export default function OffboardingDetailPage() {
           <div className="space-y-3">
             <div className="space-y-2">
               <Label htmlFor="status">Status</Label>
-              <Input
+              <select
                 id="status"
                 value={statusInput}
                 onChange={(e) => setStatusInput(e.target.value)}
-                list="status-options"
-                placeholder="Enter status"
-              />
-              <datalist id="status-options">
-                {statusOptions.map((opt) => (
-                  <option key={opt} value={opt} />
+                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+              >
+                <option value="">Select status</option>
+                {STATUS_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
                 ))}
-              </datalist>
-              {statusOptions.length > 0 && (
-                <p className="text-xs text-muted-foreground">
-                  Suggestions: {statusOptions.join(", ")}
-                </p>
-              )}
+              </select>
+              <p className="text-xs text-muted-foreground">
+                Allowed: {STATUS_OPTIONS.map((o) => o.value).join(", ")}
+              </p>
             </div>
             <div className="space-y-2">
               <Label htmlFor="remarks">Remarks</Label>

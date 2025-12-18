@@ -16,7 +16,7 @@ export default function NewRequisitionPage() {
   const [department, setDepartment] = useState("");
   const [openings, setOpenings] = useState(1);
   const [location, setLocation] = useState("");
-  const [hiringManagerId, setHiringManagerId] = useState(""); // put any valid MongoId
+  const [hiringManagerId, setHiringManagerId] = useState("");
   const [qualificationsText, setQualificationsText] = useState("");
   const [skillsText, setSkillsText] = useState("");
   const [description, setDescription] = useState("");
@@ -78,8 +78,8 @@ export default function NewRequisitionPage() {
       <CardContent>
         <form onSubmit={onSubmit} className="space-y-5">
           <div className="space-y-2">
-            <Label>Requisition ID</Label>
-            <Input value={requisitionId} onChange={(e) => setRequisitionId(e.target.value)} />
+            <Label>Requisition ID (auto-generated)</Label>
+            <Input value={requisitionId} readOnly />
           </div>
 
           <div className="space-y-2">
@@ -108,15 +108,12 @@ export default function NewRequisitionPage() {
           </div>
 
           <div className="space-y-2">
-            <Label>Hiring Manager ID (MongoId)</Label>
+            <Label>Hiring Manager ID</Label>
             <Input
               placeholder="e.g. 64f..."
               value={hiringManagerId}
               onChange={(e) => setHiringManagerId(e.target.value)}
             />
-            <p className="text-xs text-muted-foreground">
-              Put any valid ObjectId from your DB. If you don’t have one, tell me and I’ll show you a quick backend endpoint workaround.
-            </p>
           </div>
 
           <div className="space-y-2">

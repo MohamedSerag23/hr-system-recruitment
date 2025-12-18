@@ -80,6 +80,12 @@ export class RecruitmentController {
   updateTemplate(@Param('id') id: string, @Body() dto: UpdateJobTemplateDto) {
     return this.recruitmentService.updateJobTemplate(id, dto);
   }
+
+  @Permissions(Permission.MANAGE_JOB_TEMPLATES)
+  @Delete('job-templates/:id')
+  deleteTemplate(@Param('id') id: string) {
+    return this.recruitmentService.deleteJobTemplate(id);
+  }
   // -------- Job requisitions --------
   // HR Manager: create + approve/publish + delete
   // HR Employee: create + edit drafts they created (enforced later) + view list/preview
@@ -148,6 +154,12 @@ export class RecruitmentController {
     @Body() dto: PublishJobRequisitionDto,
   ) {
     return this.recruitmentService.publishJobRequisition(id, dto);
+  }
+
+  @Permissions(Permission.APPROVE_REQUISITION)
+  @Delete('job-requisitions/:id')
+  deleteRequisition(@Param('id') id: string) {
+    return this.recruitmentService.deleteJobRequisition(id);
   }
 
   // -------- Applications --------

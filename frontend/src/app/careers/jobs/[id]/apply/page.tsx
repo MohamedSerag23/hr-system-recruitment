@@ -1,12 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { apiFetch, getUser, type AuthUser } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
 export default function CareersJobApplyPage() {
@@ -14,18 +13,18 @@ export default function CareersJobApplyPage() {
   const requisitionId = params.id;
 
   const [candidateId, setCandidateId] = useState("");
-  const [assignedHr, setAssignedHr] = useState("");
-  const [resumeDocumentId, setResumeDocumentId] = useState("");
   const [consentToDataProcessing, setConsentToDataProcessing] = useState(false);
   const [consentToBackgroundChecks, setConsentToBackgroundChecks] =
     useState(false);
 
   const [user, setUserState] = useState<AuthUser | null>(null);
-  const [candidateLocked, setCandidateLocked] = useState(false);
 
   const [loading, setLoading] = useState(false);
+  const [checkingApplied, setCheckingApplied] = useState(false);
+  const [alreadyApplied, setAlreadyApplied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [jobTitle, setJobTitle] = useState<string | null>(null);
 
   useEffect(() => {
     const u = getUser();
@@ -35,10 +34,50 @@ export default function CareersJobApplyPage() {
       const autoId = u.employeeId || u.userId;
       if (autoId) {
         setCandidateId(autoId);
-        setCandidateLocked(true);
       }
     }
   }, []);
+
+  useEffect(() => {
+    if (!requisitionId) return;
+    const loadJob = async () => {
+      try {
+        const preview = await apiFetch(
+          `/recruitment/public/job-requisitions/${requisitionId}`,
+          { method: "GET", auth: false }
+        );
+        setJobTitle(preview?.title ?? null);
+      } catch {
+        // ignore preview errors for apply
+      }
+    };
+    loadJob();
+  }, [requisitionId]);
+
+  useEffect(() => {
+    const user = getUser();
+    const cid = user?.employeeId || user?.userId;
+    if (!cid || !requisitionId) return;
+
+    const check = async () => {
+      setCheckingApplied(true);
+      try {
+        const apps = await apiFetch(
+          `/recruitment/public/candidates/${cid}/applications`,
+          { method: "GET", auth: false }
+        );
+        const list = Array.isArray(apps) ? apps : [];
+        setAlreadyApplied(list.some((a: any) => a?.requisitionId === requisitionId));
+      } catch {
+        // ignore check errors; allow apply attempt
+      } finally {
+        setCheckingApplied(false);
+      }
+    };
+    check();
+  }, [requisitionId]);
+
+  const isCandidateKnown = useMemo(() => Boolean(candidateId), [candidateId]);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -46,11 +85,15 @@ export default function CareersJobApplyPage() {
     setSuccess(false);
 
     if (!candidateId) {
-      setError("Candidate ID is required.");
+      setError("You must be signed in as a candidate to apply.");
       return;
     }
     if (!consentToDataProcessing) {
       setError("Consent to data processing is required.");
+      return;
+    }
+    if (alreadyApplied) {
+      setError("You have already applied to this job. View My Applications.");
       return;
     }
 
@@ -62,15 +105,19 @@ export default function CareersJobApplyPage() {
         body: JSON.stringify({
           candidateId,
           requisitionId,
-          assignedHr: assignedHr || undefined,
-          resumeDocumentId: resumeDocumentId || undefined,
           consentToDataProcessing,
           consentToBackgroundChecks,
         }),
       });
       setSuccess(true);
     } catch (e: any) {
-      setError(e.message || "Failed to submit application.");
+      const msg = e.message || "Failed to submit application.";
+      if (msg.toLowerCase().includes("already")) {
+        setError("You have already applied to this job. View My Applications.");
+        setAlreadyApplied(true);
+      } else {
+        setError(msg);
+      }
     } finally {
       setLoading(false);
     }
@@ -80,54 +127,51 @@ export default function CareersJobApplyPage() {
     <div className="mx-auto w-full max-w-2xl p-6">
       <Card className="w-full">
         <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle>Apply to Job</CardTitle>
+          <div>
+            <CardTitle>Apply to Job</CardTitle>
+            {jobTitle && (
+              <div className="text-sm text-muted-foreground">{jobTitle}</div>
+            )}
+          </div>
           <Button asChild variant="outline">
             <Link href={`/careers/jobs/${requisitionId}`}>Back</Link>
           </Button>
         </CardHeader>
         <CardContent>
-          <form onSubmit={onSubmit} className="space-y-4">
+          {alreadyApplied ? (
+            <div className="space-y-3 rounded-md border p-4 text-sm">
+              <p className="font-medium">You already applied to this job.</p>
+              <div className="flex gap-3">
+                <Link
+                  className="text-blue-600 hover:underline"
+                  href="/careers/applications"
+                >
+                  Go to My Applications
+                </Link>
+                <Link
+                  className="text-blue-600 hover:underline"
+                  href={`/careers/jobs/${requisitionId}`}
+                >
+                  View Job
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={onSubmit} className="space-y-4">
             <div className="text-sm text-muted-foreground">
               Requisition ID: {requisitionId}
             </div>
 
-            {candidateLocked ? (
-              <div className="space-y-1">
-                <Label>Candidate ID</Label>
-                <div className="text-sm">{candidateId}</div>
-                <p className="text-xs text-muted-foreground">
-                  Prefilled from your candidate profile.
-                </p>
-                <input type="hidden" value={candidateId} readOnly />
+            <div className="space-y-1">
+              <Label>Candidate</Label>
+              <div className="text-sm">
+                {isCandidateKnown ? candidateId : "Sign in to apply"}
               </div>
-            ) : (
-              <div className="space-y-2">
-                <Label>Candidate ID (MongoId)</Label>
-                <Input
-                  required
-                  value={candidateId}
-                  onChange={(e) => setCandidateId(e.target.value)}
-                />
-                <p className="text-xs text-muted-foreground">
-                  Paste your Candidate MongoId.
+              {!isCandidateKnown && (
+                <p className="text-xs text-red-500">
+                  Sign in as a candidate before applying.
                 </p>
-              </div>
-            )}
-
-            <div className="space-y-2">
-              <Label>Assigned HR (optional MongoId)</Label>
-              <Input
-                value={assignedHr}
-                onChange={(e) => setAssignedHr(e.target.value)}
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label>Resume Document ID (optional MongoId)</Label>
-              <Input
-                value={resumeDocumentId}
-                onChange={(e) => setResumeDocumentId(e.target.value)}
-              />
+              )}
             </div>
 
             <div className="space-y-2">
@@ -182,6 +226,7 @@ export default function CareersJobApplyPage() {
               {loading ? "Submitting..." : "Submit Application"}
             </Button>
           </form>
+          )}
         </CardContent>
       </Card>
     </div>

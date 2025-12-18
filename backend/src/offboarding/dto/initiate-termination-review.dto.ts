@@ -1,4 +1,12 @@
-import { IsDateString, IsEnum, IsMongoId, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import {
+  IsDateString,
+  IsEnum,
+  IsMongoId,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+} from 'class-validator';
+import { Transform } from 'class-transformer';
 import { TerminationInitiation } from '../../recruitment/enums/termination-initiation.enum';
 
 // OFF-001, BR-4 – captures effective date + clearly stated reason and optional performance linkage.
@@ -24,8 +32,12 @@ export class InitiateTerminationReviewDto {
   @IsOptional()
   performanceRecordId?: string;
 
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' && value.trim() === '' ? undefined : value,
+  )
   @IsMongoId()
-  contractId: string;
+  contractId?: string;
 
   @IsEnum(TerminationInitiation)
   @IsOptional()

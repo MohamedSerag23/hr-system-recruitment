@@ -15,6 +15,7 @@ import { ExitSettlementNotificationDto } from './dto/exit-settlement-notificatio
 import { ExitSettlementPreviewDto } from './dto/exit-settlement-preview.dto';
 import { CreateResignationRequestDto } from './dto/create-resignation-request.dto';
 import { InitiateTerminationReviewDto } from './dto/initiate-termination-review.dto';
+import { UpdateClearanceItemDto } from './dto/update-clearance-item.dto';
 import { ResignationRequestListItemDto } from './dto/resignation-request-list-item.dto';
 import { ResignationRequestStatusDto } from './dto/resignation-request-status.dto';
 import { TerminationReviewDetailDto } from './dto/termination-review-detail.dto';
@@ -129,14 +130,12 @@ export class OffboardingController {
   updateClearanceItem(
     @Param('instanceId') instanceId: string,
     @Param('itemId') itemId: string,
-    @Body('status') status: string,
-    @Body('remarks') remarks?: string,
+    @Body() dto: UpdateClearanceItemDto,
   ): Promise<ClearanceInstanceDto> {
     return this.offboardingService.updateClearanceItemStatus(
       instanceId,
       itemId,
-      status,
-      remarks,
+      dto,
     );
   }
 

@@ -24,6 +24,7 @@ import { ResignationRequestListItemDto } from './dto/resignation-request-list-it
 import { ResignationRequestStatusDto } from './dto/resignation-request-status.dto';
 import { TerminationReviewDetailDto } from './dto/termination-review-detail.dto';
 import { TerminationReviewSummaryDto } from './dto/termination-review-summary.dto';
+import { UpdateClearanceItemDto } from './dto/update-clearance-item.dto';
 
 interface TerminationMetadata {
   requestedById?: string;
@@ -390,8 +391,7 @@ export class OffboardingService {
   async updateClearanceItemStatus(
     instanceId: string,
     itemId: string,
-    status: string,
-    remarks?: string,
+    dto: UpdateClearanceItemDto,
   ): Promise<ClearanceInstanceDto> {
     const checklist = await this.clearanceChecklistModel.findById(instanceId);
     if (!checklist) {
@@ -405,9 +405,21 @@ export class OffboardingService {
       throw new NotFoundException('Clearance item not found');
     }
 
-    item.status = status;
+    const allowed = Object.values(ApprovalStatus);
+    const normalizedStatus = dto.status?.toString?.().trim?.().toLowerCase?.();
+    const matchedStatus = allowed.find((v) => v.toLowerCase() === normalizedStatus);
+    if (!matchedStatus) {
+      throw new BadRequestException(
+        `Invalid status. Allowed: ${allowed.join(', ')}`,
+      );
+    }
+
+    item.status = matchedStatus;
     const existingComments = this.parseItemComments(item.comments);
-    item.comments = this.buildItemComments(existingComments.label ?? '', remarks);
+    item.comments = this.buildItemComments(
+      existingComments.label ?? '',
+      dto.remarks,
+    );
     item.updatedAt = new Date();
 
     await checklist.save();
@@ -417,16 +429,16 @@ export class OffboardingService {
       ? await this.terminationRequestModel.findById(terminationIdString)
       : null;
 
-    const dto = this.mapChecklistToDto(checklist, termination?.employeeId?.toString?.());
+    const resultDto = this.mapChecklistToDto(
+      checklist,
+      termination?.employeeId?.toString?.(),
+    );
 
-    if (dto.overallStatus === 'CLEARED' && termination?.terminationDate) {
-      // TODO[INTEGRATION]: Notify Payroll for final settlement once clearance is cleared (OFF-010, BR-13b/c, BR-14).
+    if (resultDto.overallStatus === 'CLEARED' && termination?.terminationDate) {
       if (termination.employeeId) {
         await this.sendExitSettlementNotification(
           termination.employeeId.toString(),
         );
-      } else {
-        // TODO[SCHEMA]: OFF-013 expects employeeId to build settlement payload; existing termination record missing employeeId.
       }
       await this.revokeSystemAccess(
         termination.employeeId?.toString?.() ?? '',
@@ -434,7 +446,7 @@ export class OffboardingService {
       );
     }
 
-    return dto;
+    return resultDto;
   }
 
   async getClearanceInstanceByEmployee(
