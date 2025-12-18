@@ -18,6 +18,8 @@ import { OnboardingTaskStatus } from '../recruitment/enums/onboarding-task-statu
 import { DocumentType } from '../recruitment/enums/document-type.enum';
 import { PayrollInitiationDto } from './dto/payroll-initiation.dto';
 import { SigningBonusTriggerDto } from './dto/signing-bonus-trigger.dto';
+import { Application, ApplicationDocument } from '../recruitment/models/application.schema';
+import { ApplicationStatus } from '../recruitment/enums/application-status.enum';
 
 @Injectable()
 export class OnboardingService {
@@ -26,6 +28,8 @@ export class OnboardingService {
     private readonly onboardingModel: Model<OnboardingDocument>,
     @InjectModel(Document.name)
     private readonly documentModel: Model<DocumentDocument>,
+    @InjectModel(Application.name)
+    private readonly applicationModel: Model<ApplicationDocument>,
   ) {}
 
   async createOnboardingChecklist(
@@ -139,19 +143,26 @@ export class OnboardingService {
       throw new NotFoundException('Onboarding instance not found');
     }
 
-    const docIds = (onboarding.tasks || [])
-      .map((task: any) => task.documentId)
-      .filter((id: any) => !!id);
+    const docStatusMap: Record<string, boolean> = {};
+    (onboarding.tasks || []).forEach((task: any) => {
+      const docId = task.documentId?.toString?.();
+      if (docId) {
+        docStatusMap[docId] = task.status === OnboardingTaskStatus.COMPLETED;
+      }
+    });
 
+    const docIds = Object.keys(docStatusMap);
     if (docIds.length === 0) {
       return [];
     }
 
     const documents = await this.documentModel
-      .find({ _id: { $in: docIds } })
+      .find({ _id: { $in: docIds.map((id) => new Types.ObjectId(id)) } })
       .lean();
 
-    return documents.map((doc) => this.mapDocumentToDto(doc));
+    return documents.map((doc) =>
+      this.mapDocumentToDto(doc, docStatusMap[doc._id?.toString?.() || '']),
+    );
   }
 
   async getCandidateDocuments(candidateId: string): Promise<OnboardingDocumentDto[]> {
@@ -159,7 +170,7 @@ export class OnboardingService {
       .find({ ownerId: new Types.ObjectId(candidateId) })
       .lean();
 
-    return documents.map((doc) => this.mapDocumentToDto(doc));
+    return documents.map((doc) => this.mapDocumentToDto(doc, false));
   }
 
   async verifyOnboardingDocument(
@@ -197,7 +208,7 @@ export class OnboardingService {
     // TODO[COMPLIANCE]: Capture verification audit trail for GDPR/labor-law compliance.
     void hrUserId;
 
-    return this.mapDocumentToDto(document);
+    return this.mapDocumentToDto(document, true);
   }
 
   async getOnboardingTrackerForCandidate(
@@ -381,8 +392,26 @@ export class OnboardingService {
       return task;
     });
 
-    // TODO[SCHEMA]: ONB-013 needs explicit cancellation/no-show status and reason storage on onboarding; current schema lacks these fields.
-    void reason;
+    // Add a persistent cancellation marker task if not already present
+    const cancellationExists = (onboarding.tasks || []).some((task: any) =>
+      task.name?.toLowerCase?.().includes('onboarding cancelled'),
+    );
+    if (!cancellationExists) {
+      onboarding.tasks.push({
+        name: 'Onboarding cancelled',
+        status: OnboardingTaskStatus.COMPLETED,
+        completedAt: new Date(),
+        notes: reason ? `Reason: ${reason}` : undefined,
+      });
+    } else if (reason) {
+      // update existing marker with latest reason if provided
+      onboarding.tasks = onboarding.tasks.map((task: any) => {
+        if (task.name?.toLowerCase?.().includes('onboarding cancelled')) {
+          task.notes = task.notes || `Reason: ${reason}`;
+        }
+        return task;
+      });
+    }
 
     onboarding.markModified('tasks');
     const saved = await onboarding.save();
@@ -390,6 +419,15 @@ export class OnboardingService {
     await this.scheduleAccessRevocation(onboardingId);
 
     // TODO[INTEGRATION]: Inform IT/Facilities to revoke provisioning and cancel allocations. Requirement: ONB-013, BR-20.
+
+    // Reject hired applications for this candidate
+    const candidateId = onboarding.employeeId?.toString?.();
+    if (candidateId) {
+      await this.applicationModel.updateMany(
+        { candidateId: new Types.ObjectId(candidateId), status: ApplicationStatus.HIRED },
+        { $set: { status: ApplicationStatus.REJECTED } },
+      );
+    }
 
     return saved.toObject() as Onboarding & { _id: Types.ObjectId | string };
   }
@@ -520,14 +558,14 @@ export class OnboardingService {
 
   private mapDocumentToDto(
     doc: Document & { _id?: Types.ObjectId | string },
+    verified?: boolean,
   ): OnboardingDocumentDto {
     return {
       id: doc._id?.toString?.() ?? '',
       documentType: doc.type,
       fileUrl: doc.filePath,
       uploadedAt: doc.uploadedAt ?? (doc as any).createdAt,
-      // TODO[SCHEMA]: BR-7 would benefit from explicit verified flag and verifier metadata.
-      verified: undefined,
+      verified: verified ?? undefined,
     };
   }
 

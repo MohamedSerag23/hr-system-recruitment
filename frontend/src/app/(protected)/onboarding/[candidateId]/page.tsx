@@ -25,7 +25,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-const DEBUG = true;
+const DEBUG =
+  process.env.NODE_ENV !== "production" &&
+  process.env.NEXT_PUBLIC_DEBUG_ONBOARDING === "true";
 
 type OnboardingTask = {
   id: string;
@@ -118,11 +120,25 @@ export default function CandidateOnboardingPage() {
     timestamp: string;
   } | null>(null);
   const [provisioningSummary, setProvisioningSummary] = useState<string | null>(null);
+  const [cancelledReason, setCancelledReason] = useState<string>("");
 
   useEffect(() => {
     const user = getUser();
     setUserId(user?.userId ?? null);
   }, []);
+
+  const isCancelled = useMemo(() => {
+    const tasks = tracker?.tasks || [];
+    const cancellationTask = tasks.find((t) =>
+      (t.title || "").toLowerCase().includes("onboarding cancelled")
+    );
+    if (cancellationTask?.description || cancellationTask?.notes) {
+      setCancelledReason(cancellationTask.description || cancellationTask.notes || "");
+    }
+    const hasCancellationTask = Boolean(cancellationTask);
+    const explicit = lastAction?.name === "cancel-onboarding" && lastAction.status === "success";
+    return hasCancellationTask || explicit;
+  }, [lastAction, tracker?.tasks]);
 
   const loadTracker = useCallback(async () => {
     if (!candidateId) return;
@@ -354,7 +370,7 @@ export default function CandidateOnboardingPage() {
   }
 
   async function requestProvisioning(taskType: "IT" | "FACILITIES" | "ACCESS") {
-    if (!tracker?.onboardingId) return;
+    if (!tracker?.onboardingId || isCancelled) return;
     setProvisioningLoading(taskType);
     setToast(null);
     try {
@@ -398,7 +414,7 @@ export default function CandidateOnboardingPage() {
     endpoint: "provision-accounts" | "reserve-resources" | "schedule-access-revocation",
     label: string
   ) {
-    if (!tracker?.onboardingId) return;
+    if (!tracker?.onboardingId || isCancelled) return;
     setActionLoading(endpoint);
     setToast(null);
     try {
@@ -557,6 +573,7 @@ export default function CandidateOnboardingPage() {
         body: JSON.stringify({ onboardingId: tracker.onboardingId, reason: cancelReason || undefined }),
       });
       setToast({ type: "success", message: "Onboarding cancelled" });
+      setCancelledReason(cancelReason.trim());
       setLastAction({
         name: "cancel-onboarding",
         url: `/onboarding/${tracker.onboardingId}/cancel`,
@@ -618,6 +635,24 @@ export default function CandidateOnboardingPage() {
               <CardTitle>Overview</CardTitle>
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
+              {isCancelled && (
+                <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-destructive">
+                  <div className="font-semibold">Onboarding cancelled</div>
+                  {cancelledReason && (
+                    <div className="text-xs mt-1 text-destructive/90">
+                      Reason: {cancelledReason}
+                    </div>
+                  )}
+                </div>
+              )}
+              <div>
+                <b>Status:</b>{" "}
+                {isCancelled
+                  ? "Cancelled"
+                  : tracker.tasks?.every((t) => t.status === "completed")
+                  ? "Completed"
+                  : "In Progress"}
+              </div>
               <div>
                 <b>Onboarding ID:</b> {tracker.onboardingId}
               </div>
@@ -642,7 +677,16 @@ export default function CandidateOnboardingPage() {
                 </div>
               )}
               <div className="flex flex-wrap gap-2 pt-2">
-                <Button variant="outline" size="sm" onClick={() => quickAction("schedule-access-revocation", "Access revocation")} disabled={!tracker.onboardingId || actionLoading === "schedule-access-revocation"}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => quickAction("schedule-access-revocation", "Access revocation")}
+                  disabled={
+                    isCancelled ||
+                    !tracker.onboardingId ||
+                    actionLoading === "schedule-access-revocation"
+                  }
+                >
                   {actionLoading === "schedule-access-revocation" ? "Scheduling..." : "Schedule Access Revocation"}
                 </Button>
                 <Dialog open={cancelDialogOpen} onOpenChange={setCancelDialogOpen}>
@@ -686,7 +730,12 @@ export default function CandidateOnboardingPage() {
                 <Button
                   size="sm"
                   onClick={() => requestProvisioning("IT")}
-                  disabled={!tracker.onboardingId || provisioningLoading === "IT" || actionLoading !== null}
+                  disabled={
+                    isCancelled ||
+                    !tracker.onboardingId ||
+                    provisioningLoading === "IT" ||
+                    actionLoading !== null
+                  }
                 >
                   {provisioningLoading === "IT" ? "Requesting..." : "Request IT Provisioning"}
                 </Button>
@@ -694,7 +743,10 @@ export default function CandidateOnboardingPage() {
                   size="sm"
                   onClick={() => requestProvisioning("FACILITIES")}
                   disabled={
-                    !tracker.onboardingId || provisioningLoading === "FACILITIES" || actionLoading !== null
+                    isCancelled ||
+                    !tracker.onboardingId ||
+                    provisioningLoading === "FACILITIES" ||
+                    actionLoading !== null
                   }
                 >
                   {provisioningLoading === "FACILITIES" ? "Requesting..." : "Request Facilities Provisioning"}
@@ -703,7 +755,10 @@ export default function CandidateOnboardingPage() {
                   size="sm"
                   onClick={() => requestProvisioning("ACCESS")}
                   disabled={
-                    !tracker.onboardingId || provisioningLoading === "ACCESS" || actionLoading !== null
+                    isCancelled ||
+                    !tracker.onboardingId ||
+                    provisioningLoading === "ACCESS" ||
+                    actionLoading !== null
                   }
                 >
                   {provisioningLoading === "ACCESS" ? "Requesting..." : "Request Access Provisioning"}
@@ -712,12 +767,19 @@ export default function CandidateOnboardingPage() {
               {provisioningSummary && (
                 <p className="text-xs text-muted-foreground">Provisioning: {provisioningSummary}</p>
               )}
+              {isCancelled && (
+                <p className="text-xs text-muted-foreground">
+                  Disabled because onboarding is cancelled.
+                </p>
+              )}
               <div className="flex flex-wrap gap-2">
                 <Button
                   size="sm"
                   variant="outline"
                   onClick={() => quickAction("provision-accounts", "Provision accounts")}
-                  disabled={!tracker.onboardingId || actionLoading === "provision-accounts"}
+                  disabled={
+                    isCancelled || !tracker.onboardingId || actionLoading === "provision-accounts"
+                  }
                 >
                   {actionLoading === "provision-accounts" ? "Triggering..." : "Provision Accounts"}
                 </Button>
@@ -725,7 +787,9 @@ export default function CandidateOnboardingPage() {
                   size="sm"
                   variant="outline"
                   onClick={() => quickAction("reserve-resources", "Reserve resources")}
-                  disabled={!tracker.onboardingId || actionLoading === "reserve-resources"}
+                  disabled={
+                    isCancelled || !tracker.onboardingId || actionLoading === "reserve-resources"
+                  }
                 >
                   {actionLoading === "reserve-resources" ? "Triggering..." : "Reserve Resources"}
                 </Button>
@@ -749,8 +813,8 @@ export default function CandidateOnboardingPage() {
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
-                <TableBody>
-                  {tracker.tasks.map((task) => (
+              <TableBody>
+                {tracker.tasks.map((task) => (
                     <TableRow key={task.id}>
                       <TableCell className="font-medium">{task.title || "-"}</TableCell>
                       <TableCell className="capitalize">
@@ -766,7 +830,7 @@ export default function CandidateOnboardingPage() {
                           <Button
                             size="sm"
                             variant="outline"
-                            disabled={!canComplete || completeLoading === task.id}
+                            disabled={!canComplete || completeLoading === task.id || isCancelled}
                             onClick={() => onCompleteTask(task.id)}
                           >
                             {completeLoading === task.id ? "Completing..." : "Complete task"}
@@ -786,6 +850,11 @@ export default function CandidateOnboardingPage() {
                   )}
                 </TableBody>
               </Table>
+              {isCancelled && (
+                <p className="pt-2 text-xs text-muted-foreground">
+                  Actions disabled because onboarding is cancelled.
+                </p>
+              )}
             </CardContent>
           </Card>
 
@@ -918,7 +987,7 @@ export default function CandidateOnboardingPage() {
                 <div className="flex gap-2">
                   <Dialog open={payrollDialogOpen} onOpenChange={setPayrollDialogOpen}>
                     <DialogTrigger asChild>
-                      <Button size="sm" variant="outline">
+                      <Button size="sm" variant="outline" disabled={isCancelled}>
                         Initiate Payroll
                       </Button>
                     </DialogTrigger>
@@ -959,7 +1028,7 @@ export default function CandidateOnboardingPage() {
                           />
                         </div>
                         <DialogFooter>
-                          <Button type="submit" disabled={payrollSaving}>
+                          <Button type="submit" disabled={payrollSaving || isCancelled}>
                             {payrollSaving ? "Submitting..." : "Submit"}
                           </Button>
                         </DialogFooter>
@@ -969,7 +1038,7 @@ export default function CandidateOnboardingPage() {
 
                   <Dialog open={bonusDialogOpen} onOpenChange={setBonusDialogOpen}>
                     <DialogTrigger asChild>
-                      <Button size="sm" variant="outline">
+                      <Button size="sm" variant="outline" disabled={isCancelled}>
                         Trigger Signing Bonus
                       </Button>
                     </DialogTrigger>
@@ -1008,7 +1077,7 @@ export default function CandidateOnboardingPage() {
                           />
                         </div>
                         <DialogFooter>
-                          <Button type="submit" disabled={bonusSaving}>
+                          <Button type="submit" disabled={bonusSaving || isCancelled}>
                             {bonusSaving ? "Submitting..." : "Submit"}
                           </Button>
                         </DialogFooter>

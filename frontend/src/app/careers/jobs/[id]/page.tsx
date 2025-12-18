@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, getUser } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 
@@ -35,6 +35,8 @@ export default function CareersJobDetailPage() {
   const [data, setData] = useState<Preview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [applied, setApplied] = useState(false);
+  const [appliedCheckLoading, setAppliedCheckLoading] = useState(false);
 
   useEffect(() => {
     const load = async () => {
@@ -60,6 +62,29 @@ export default function CareersJobDetailPage() {
     load();
   }, [id]);
 
+  useEffect(() => {
+    const user = getUser();
+    const candidateId = user?.employeeId || user?.userId;
+    if (!candidateId || !id) return;
+
+    const check = async () => {
+      setAppliedCheckLoading(true);
+      try {
+        const apps = await apiFetch(
+          `/recruitment/public/candidates/${candidateId}/applications`,
+          { method: "GET", auth: false }
+        );
+        const list = Array.isArray(apps) ? apps : [];
+        setApplied(list.some((a: any) => a?.requisitionId === id));
+      } catch {
+        // fail silently; keep apply visible
+      } finally {
+        setAppliedCheckLoading(false);
+      }
+    };
+    check();
+  }, [id]);
+
   const quals = data?.qualifications ?? [];
   const skills = data?.skills ?? [];
 
@@ -72,9 +97,20 @@ export default function CareersJobDetailPage() {
             <Button variant="outline" onClick={() => router.push("/careers/jobs")}>
               Back
             </Button>
-            <Button asChild>
-              <Link href={`/careers/jobs/${id}/apply`}>Apply</Link>
-            </Button>
+            {applied ? (
+              <div className="flex items-center gap-2">
+                <Button variant="outline" asChild>
+                  <Link href="/careers/applications">My Applications</Link>
+                </Button>
+                <Button variant="secondary" disabled>
+                  Already applied
+                </Button>
+              </div>
+            ) : (
+              <Button asChild disabled={appliedCheckLoading}>
+                <Link href={`/careers/jobs/${id}/apply`}>Apply</Link>
+              </Button>
+            )}
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -138,13 +174,6 @@ export default function CareersJobDetailPage() {
                   <div className="text-sm text-muted-foreground">-</div>
                 )}
               </div>
-            </div>
-          )}
-          {!error && !loading && data && (
-            <div className="pt-2">
-              <Button asChild className="w-full md:w-auto">
-                <Link href={`/careers/jobs/${id}/apply`}>Apply Now</Link>
-              </Button>
             </div>
           )}
         </CardContent>

@@ -46,6 +46,9 @@ type InterviewRow = {
   feedbackId?: string;
   candidateFeedback?: string;
   createdAt?: string;
+  updatedAt?: string;
+  notes?: string;
+  rescheduleNotes?: string;
 };
 
 function formatDate(value?: string) {
@@ -313,32 +316,55 @@ export default function CandidateApplicationDetailPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {interviews.map((int) => (
-                    <tr key={int._id} className="border-t">
-                      <td className="py-2 pr-3 capitalize">
-                        {labelize(int.stage) || "-"}
-                      </td>
-                      <td className="py-2 pr-3">{formatDateTime(int.scheduledDate)}</td>
-                      <td className="py-2 pr-3 capitalize">
-                        {labelize(int.method)}
-                        {int.videoLink && (
-                          <div className="text-xs text-muted-foreground break-all">
-                            {int.videoLink}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-2 pr-3 capitalize">
-                        {labelize(int.status) || "-"}
-                      </td>
-                      <td className="py-2 pr-3">
-                        {int.candidateFeedback ||
-                        int.feedbackId ||
-                        int.calendarEventId
-                          ? int.candidateFeedback || "Feedback recorded"
-                          : "-"}
-                      </td>
-                    </tr>
-                  ))}
+                  {interviews.map((int) => {
+                    const rescheduled =
+                      int.updatedAt && int.createdAt && int.updatedAt !== int.createdAt;
+                    const lastUpdated = int.updatedAt;
+                    const note = int.rescheduleNotes || int.notes;
+                    return (
+                      <tr key={int._id} className="border-t">
+                        <td className="py-2 pr-3 capitalize">
+                          {labelize(int.stage) || "-"}
+                        </td>
+                        <td className="py-2 pr-3">
+                          <div>{formatDateTime(int.scheduledDate)}</div>
+                          {rescheduled && (
+                            <span className="mt-1 inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                              Rescheduled
+                            </span>
+                          )}
+                          {note && (
+                            <div className="text-xs text-muted-foreground mt-1">
+                              Notes: {note}
+                            </div>
+                          )}
+                          {lastUpdated && (
+                            <div className="text-xs text-muted-foreground mt-1">
+                              Last updated: {formatDateTime(lastUpdated)}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2 pr-3 capitalize">
+                          {labelize(int.method)}
+                          {int.videoLink && (
+                            <div className="text-xs text-muted-foreground break-all">
+                              {int.videoLink}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2 pr-3 capitalize">
+                          {labelize(int.status) || "-"}
+                        </td>
+                        <td className="py-2 pr-3">
+                          {int.candidateFeedback ||
+                          int.feedbackId ||
+                          int.calendarEventId
+                            ? int.candidateFeedback || "Feedback recorded"
+                            : "-"}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

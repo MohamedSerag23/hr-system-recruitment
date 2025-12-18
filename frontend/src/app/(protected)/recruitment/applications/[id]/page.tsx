@@ -186,7 +186,7 @@ export default function ApplicationDetailsPage() {
   const [onboardingError, setOnboardingError] = useState<string | null>(null);
 
   const canCreateOffer = useMemo(() => {
-    return role === "HR Manager" || role === "HR Employee";
+    return role === "HR Manager";
   }, [role]);
   const canManageInterviews = canCreateOffer;
   const INTERVIEW_METHOD_OPTIONS = useMemo(
@@ -715,119 +715,121 @@ export default function ApplicationDetailsPage() {
                 </Button>
               </form>
 
-              {canCreateOffer && (
-                <div className="space-y-3 border-t pt-4">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-base font-semibold">Offer</h3>
-                    {offer && (
-                      <span className="text-xs text-muted-foreground">
-                        Offer already created
-                      </span>
-                    )}
-                  </div>
-
-                  {offerLoading ? (
-                    <p className="text-sm text-muted-foreground">Checking offer...</p>
-                  ) : offer ? (
-                    <div className="space-y-2 text-sm rounded-md border p-3">
-                      <div>
-                        <b>Offer ID:</b> {offer._id}
-                      </div>
-                      <div>
-                        <b>Gross Salary:</b>{" "}
-                        {offer.grossSalary !== undefined ? offer.grossSalary : "-"}
-                      </div>
-                      <div>
-                        <b>Signing Bonus:</b>{" "}
-                        {offer.signingBonus !== undefined ? offer.signingBonus : "-"}
-                      </div>
-                      <div>
-                        <b>Role:</b> {offer.role || "-"}
-                      </div>
-                      <div>
-                        <b>Deadline:</b> {formatDate(offer.deadline)}
-                      </div>
-                      <div>
-                        <b>Candidate Decision:</b> {formatOfferStatus(offer)}
-                      </div>
-                      <div>
-                        <b>Created:</b> {formatDate(offer.createdAt)}
-                      </div>
-                    </div>
-                  ) : (
-                    <form onSubmit={onCreateOffer} className="space-y-3">
-                      {offerError && (
-                        <p className="text-sm text-red-500">{offerError}</p>
-                      )}
-                      {offerSuccess && (
-                        <p className="text-sm text-green-600">{offerSuccess}</p>
-                      )}
-                      <div className="grid gap-3 md:grid-cols-2">
-                        <div className="space-y-2">
-                          <Label htmlFor="grossSalary">Gross Salary *</Label>
-                          <Input
-                            id="grossSalary"
-                            type="number"
-                            required
-                            value={grossSalary}
-                            onChange={(e) => setGrossSalary(e.target.value)}
-                          />
-                        </div>
-                        <div className="space-y-2">
-                          <Label htmlFor="signingBonus">Signing Bonus</Label>
-                          <Input
-                            id="signingBonus"
-                            type="number"
-                            value={signingBonus}
-                            onChange={(e) => setSigningBonus(e.target.value)}
-                          />
-                        </div>
-                      </div>
-
-                      <div className="space-y-2">
-                        <Label htmlFor="role">Role</Label>
-                        <Input
-                          id="role"
-                          value={offerRole}
-                          onChange={(e) => setOfferRole(e.target.value)}
-                        />
-                      </div>
-
-                      <div className="space-y-2">
-                        <Label htmlFor="deadline">Deadline</Label>
-                        <Input
-                          id="deadline"
-                          type="date"
-                          value={deadline}
-                          onChange={(e) => setDeadline(e.target.value)}
-                        />
-                      </div>
-
-                      <div className="space-y-2">
-                        <Label htmlFor="conditions">Conditions</Label>
-                        <Input
-                          id="conditions"
-                          value={conditions}
-                          onChange={(e) => setConditions(e.target.value)}
-                        />
-                      </div>
-
-                      <div className="space-y-2">
-                        <Label htmlFor="benefits">Benefits (comma separated)</Label>
-                        <Input
-                          id="benefits"
-                          value={benefits}
-                          onChange={(e) => setBenefits(e.target.value)}
-                        />
-                      </div>
-
-                      <Button type="submit" disabled={offerSaving}>
-                        {offerSaving ? "Creating..." : "Create Offer"}
-                      </Button>
-                    </form>
+              <div className="space-y-3 border-t pt-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-base font-semibold">Offer</h3>
+                  {offer && (
+                    <span className="text-xs text-muted-foreground">
+                      Offer already created
+                    </span>
                   )}
                 </div>
-              )}
+
+                {offerLoading ? (
+                  <p className="text-sm text-muted-foreground">Checking offer...</p>
+                ) : offer ? (
+                  <div className="space-y-2 text-sm rounded-md border p-3">
+                    <div>
+                      <b>Offer ID:</b> {offer._id}
+                    </div>
+                    <div>
+                      <b>Gross Salary:</b>{" "}
+                      {offer.grossSalary !== undefined ? offer.grossSalary : "-"}
+                    </div>
+                    <div>
+                      <b>Signing Bonus:</b>{" "}
+                      {offer.signingBonus !== undefined ? offer.signingBonus : "-"}
+                    </div>
+                    <div>
+                      <b>Role:</b> {offer.role || "-"}
+                    </div>
+                    <div>
+                      <b>Deadline:</b> {formatDate(offer.deadline)}
+                    </div>
+                    <div>
+                      <b>Candidate Decision:</b> {formatOfferStatus(offer)}
+                    </div>
+                    <div>
+                      <b>Created:</b> {formatDate(offer.createdAt)}
+                    </div>
+                  </div>
+                ) : canCreateOffer ? (
+                  <form onSubmit={onCreateOffer} className="space-y-3">
+                    {offerError && (
+                      <p className="text-sm text-red-500">{offerError}</p>
+                    )}
+                    {offerSuccess && (
+                      <p className="text-sm text-green-600">{offerSuccess}</p>
+                    )}
+                    <div className="grid gap-3 md:grid-cols-2">
+                      <div className="space-y-2">
+                        <Label htmlFor="grossSalary">Gross Salary *</Label>
+                        <Input
+                          id="grossSalary"
+                          type="number"
+                          required
+                          value={grossSalary}
+                          onChange={(e) => setGrossSalary(e.target.value)}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="signingBonus">Signing Bonus</Label>
+                        <Input
+                          id="signingBonus"
+                          type="number"
+                          value={signingBonus}
+                          onChange={(e) => setSigningBonus(e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label htmlFor="role">Role</Label>
+                      <Input
+                        id="role"
+                        value={offerRole}
+                        onChange={(e) => setOfferRole(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label htmlFor="deadline">Deadline</Label>
+                      <Input
+                        id="deadline"
+                        type="date"
+                        value={deadline}
+                        onChange={(e) => setDeadline(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label htmlFor="conditions">Conditions</Label>
+                      <Input
+                        id="conditions"
+                        value={conditions}
+                        onChange={(e) => setConditions(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label htmlFor="benefits">Benefits (comma separated)</Label>
+                      <Input
+                        id="benefits"
+                        value={benefits}
+                        onChange={(e) => setBenefits(e.target.value)}
+                      />
+                    </div>
+
+                    <Button type="submit" disabled={offerSaving}>
+                      {offerSaving ? "Creating..." : "Create Offer"}
+                    </Button>
+                  </form>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    Offers can only be created by HR Manager.
+                  </p>
+                )}
+              </div>
 
               <div className="space-y-3 border-t pt-4">
                 <div className="flex items-center justify-between">
@@ -914,7 +916,7 @@ export default function ApplicationDetailsPage() {
                           </div>
                           <div className="space-y-2">
                             <Label htmlFor="schedule-panel">
-                              Panel Member IDs (comma separated)
+                              Panel members (optional)
                             </Label>
                             <Input
                               id="schedule-panel"
@@ -922,9 +924,12 @@ export default function ApplicationDetailsPage() {
                               onChange={(e) => setSchedulePanel(e.target.value)}
                               placeholder="id1, id2"
                             />
+                            <p className="text-xs text-muted-foreground">
+                              Optional: enter participant IDs if available (comma-separated).
+                            </p>
                           </div>
                           <div className="space-y-2">
-                            <Label htmlFor="schedule-calendar">Calendar Event ID</Label>
+                            <Label htmlFor="schedule-calendar">Calendar event (optional)</Label>
                             <Input
                               id="schedule-calendar"
                               value={scheduleCalendarEventId}
@@ -934,12 +939,15 @@ export default function ApplicationDetailsPage() {
                             />
                           </div>
                           <div className="space-y-2">
-                            <Label htmlFor="schedule-video">Video Link</Label>
+                            <Label htmlFor="schedule-video">Video link (optional)</Label>
                             <Input
                               id="schedule-video"
                               value={scheduleVideoLink}
                               onChange={(e) => setScheduleVideoLink(e.target.value)}
                             />
+                            <p className="text-xs text-muted-foreground">
+                              Optional unless method is Video.
+                            </p>
                           </div>
                           <DialogFooter>
                             <Button type="submit" disabled={scheduleSaving}>
@@ -1051,8 +1059,6 @@ export default function ApplicationDetailsPage() {
                   ) : null}
                 </div>
                 <p className="text-sm text-muted-foreground">
-                  Start onboarding once the application is marked hired. This uses the existing
-                  onboarding start endpoint.
                 </p>
                 {onboardingError && (
                   <p className="text-sm text-red-500">{onboardingError}</p>
@@ -1114,7 +1120,7 @@ export default function ApplicationDetailsPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="reschedule-notes">Notes</Label>
+              <Label htmlFor="reschedule-notes">Notes (optional)</Label>
               <Input
                 id="reschedule-notes"
                 value={rescheduleNotes}
@@ -1122,7 +1128,7 @@ export default function ApplicationDetailsPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="reschedule-calendar">Calendar Event ID</Label>
+              <Label htmlFor="reschedule-calendar">Calendar event (optional)</Label>
               <Input
                 id="reschedule-calendar"
                 value={rescheduleCalendarEventId}

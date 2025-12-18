@@ -19,6 +19,14 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 type JobRequisition = {
   _id: string;
@@ -36,6 +44,10 @@ export default function JobRequisitionsPage() {
   const [rows, setRows] = useState<JobRequisition[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<JobRequisition | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // ƒ?? IMPORTANT: role must be loaded on client only to avoid hydration mismatch
   const [role, setRole] = useState<string | null>(null);
@@ -55,6 +67,8 @@ export default function JobRequisitionsPage() {
   async function load() {
     setLoading(true);
     setError(null);
+    setActionError(null);
+    setActionSuccess(null);
     try {
       const data = await apiFetch("/recruitment/job-requisitions", {
         method: "GET",
@@ -110,6 +124,10 @@ export default function JobRequisitionsPage() {
 
       <CardContent>
         {error && <p className="text-sm text-red-500 mb-3">{error}</p>}
+        {actionError && <p className="text-sm text-red-500 mb-3">{actionError}</p>}
+        {actionSuccess && (
+          <p className="text-sm text-green-600 mb-3">{actionSuccess}</p>
+        )}
 
         {loading ? (
           <p className="text-sm text-muted-foreground">Loading...</p>
@@ -184,13 +202,23 @@ export default function JobRequisitionsPage() {
                                 Unpublish
                               </DropdownMenuItem>
                             )}
+                            {r.publishStatus === "draft" && (
+                              <DropdownMenuItem
+                                onSelect={(e) => {
+                                  e.preventDefault();
+                                  setDeleteTarget(r);
+                                }}
+                              >
+                                Delete
+                              </DropdownMenuItem>
+                            )}
                           </>
                         )}
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </TableCell>
-                </TableRow>
-              ))}
+                    </TableRow>
+                  ))}
 
               {rows.length === 0 && (
                 <TableRow>
@@ -206,6 +234,56 @@ export default function JobRequisitionsPage() {
           </Table>
         )}
       </CardContent>
+
+      <Dialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete requisition?</DialogTitle>
+            <DialogDescription>
+              This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setDeleteTarget(null)}
+              disabled={deleting}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={deleting}
+              onClick={async () => {
+                if (!deleteTarget) return;
+                setDeleting(true);
+                setActionError(null);
+                setActionSuccess(null);
+                try {
+                  await apiFetch(`/recruitment/job-requisitions/${deleteTarget._id}`, {
+                    method: "DELETE",
+                    auth: true,
+                  });
+                  setActionSuccess("Requisition deleted.");
+                  await load();
+                } catch (e: any) {
+                  setActionError(e?.message || "Failed to delete requisition.");
+                } finally {
+                  setDeleting(false);
+                  setDeleteTarget(null);
+                }
+              }}
+            >
+              {deleting ? "Deleting..." : "Delete"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }

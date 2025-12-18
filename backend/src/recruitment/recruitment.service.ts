@@ -127,6 +127,28 @@ export class RecruitmentService {
     return template;
   }
 
+  async deleteJobTemplate(id: string) {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new BadRequestException('Invalid template id');
+    }
+
+    const inUse = await this.jobRequisitionModel.exists({
+      templateId: new Types.ObjectId(id),
+    });
+    if (inUse) {
+      throw new BadRequestException(
+        'Cannot delete template: used by existing requisitions.',
+      );
+    }
+
+    const deleted = await this.jobTemplateModel.findByIdAndDelete(id);
+    if (!deleted) {
+      throw new NotFoundException('Job template not found');
+    }
+
+    return { deleted: true };
+  }
+
   /**
    * Job Requisitions
    */
@@ -352,6 +374,33 @@ export class RecruitmentService {
     return requisition.save();
   }
 
+  async deleteJobRequisition(id: string) {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new BadRequestException('Invalid requisition id');
+    }
+
+    const requisition = await this.jobRequisitionModel.findById(id);
+    if (!requisition) {
+      throw new NotFoundException('Job requisition not found');
+    }
+
+    if (requisition.publishStatus !== RequisitionPublishStatus.DRAFT) {
+      throw new BadRequestException('Only draft requisitions can be deleted.');
+    }
+
+    const applicationCount = await this.applicationModel.countDocuments({
+      requisitionId: new Types.ObjectId(id),
+    });
+    if (applicationCount > 0) {
+      throw new BadRequestException(
+        'Cannot delete requisition: applications exist.',
+      );
+    }
+
+    await this.jobRequisitionModel.findByIdAndDelete(id);
+    return { deleted: true };
+  }
+
   /**
    * Applications
    */
@@ -474,6 +523,19 @@ export class RecruitmentService {
       const allowedStatuses = Object.values(ApplicationStatus);
       if (!allowedStatuses.includes(dto.status)) {
         throw new BadRequestException('Invalid application status');
+      }
+
+      if (dto.status === ApplicationStatus.HIRED) {
+        const existingHire = await this.applicationModel.findOne({
+          _id: { $ne: application._id },
+          candidateId: application.candidateId,
+          status: ApplicationStatus.HIRED,
+        });
+        if (existingHire) {
+          throw new BadRequestException(
+            'Candidate already has a HIRED application. Resolve existing hire before marking another as HIRED.',
+          );
+        }
       }
     }
 
