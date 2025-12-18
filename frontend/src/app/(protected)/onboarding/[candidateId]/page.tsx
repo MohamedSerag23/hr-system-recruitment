@@ -129,13 +129,9 @@ export default function CandidateOnboardingPage() {
 
   const isCancelled = useMemo(() => {
     const tasks = tracker?.tasks || [];
-    const cancellationTask = tasks.find((t) =>
+    const hasCancellationTask = tasks.some((t) =>
       (t.title || "").toLowerCase().includes("onboarding cancelled")
     );
-    if (cancellationTask?.description || cancellationTask?.notes) {
-      setCancelledReason(cancellationTask.description || cancellationTask.notes || "");
-    }
-    const hasCancellationTask = Boolean(cancellationTask);
     const explicit = lastAction?.name === "cancel-onboarding" && lastAction.status === "success";
     return hasCancellationTask || explicit;
   }, [lastAction, tracker?.tasks]);
